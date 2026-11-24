@@ -241,7 +241,7 @@ export async function construirPdfPresupuesto(
   const pais = p.pais ?? paisDesdeTipoIva(p.tipo_iva) ?? 'España';
   // La etiqueta del identificador fiscal depende del país del cliente, no del idioma del documento
   // (un presupuesto en español para un cliente francés sigue mostrando SIRET, no CIF).
-  const labelCif = pais === 'Francia' ? 'SIRET' : 'CIF';
+  const labelCif = pais === 'Francia' ? 'SIRET' : 'NIF';
   const { entidad: entidadBase, logoUrl } = await cargarEntidad(pais);
   const entidad = {
     ...entidadBase,

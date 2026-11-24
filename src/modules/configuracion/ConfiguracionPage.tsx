@@ -960,7 +960,7 @@ export default function ConfiguracionPage() {
             titulo="España"
             datos={datosEs}
             onChange={(c) => setDatosEs((d) => ({ ...d, ...c }))}
-            labelIdentificador="CIF"
+            labelIdentificador="NIF"
             labelIdentificadorExtra="Identificador adicional (opcional)"
             onGuardar={() => guardarEsMutation.mutate()}
             guardando={guardarEsMutation.isPending}

@@ -1670,7 +1670,7 @@ export function PresupuestoForm({
             clienteDir={form.cliente_dir}
             clienteDirExtra={form.cliente_dir_extra || undefined}
             clienteContacto={[form.cliente_tel, form.cliente_email].filter(Boolean).join(' · ')}
-            labelCif={form.pais === 'Francia' ? 'SIRET' : 'CIF'}
+            labelCif={form.pais === 'Francia' ? 'SIRET' : 'NIF'}
             camposDocumento={[
               {
                 label: idiomaCorto === 'fr' ? 'Numéro' : 'Número',

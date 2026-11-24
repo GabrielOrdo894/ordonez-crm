@@ -88,7 +88,7 @@ export async function construirPdfPlanning(datos: PlanningPdfData): Promise<jsPD
     const configPlantilla = configPlantillaDesde(
       (config?.datos as { plantilla_documento?: unknown })?.plantilla_documento,
     );
-    const labelCif = datos.pais === 'Francia' ? 'SIRET' : 'CIF';
+    const labelCif = datos.pais === 'Francia' ? 'SIRET' : 'NIF';
     await dibujarPortada(doc, {
       margen,
       colorRgb,

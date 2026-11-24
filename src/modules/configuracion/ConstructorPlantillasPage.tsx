@@ -297,7 +297,7 @@ export default function ConstructorPlantillasPage() {
             clienteNombre="Cliente de Ejemplo"
             clienteDir="Avenida Ficticia 5, Hondarribia"
             clienteContacto="+34 600 111 222 · cliente@ejemplo.com"
-            labelCif="CIF"
+            labelCif="NIF"
             camposDocumento={[
               { label: 'Emisión', valor: '01 jul 26' },
               { label: 'Válido hasta', valor: '31 jul 26' },

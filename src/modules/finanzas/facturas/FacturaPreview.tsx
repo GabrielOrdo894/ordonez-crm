@@ -109,7 +109,7 @@ export function FacturaPreview({ factura }: { factura: Factura }) {
       clienteNombre={factura.cliente_nombre ?? ''}
       clienteDir={factura.cliente_dir ?? ''}
       clienteContacto={[factura.cliente_tel, factura.cliente_email].filter(Boolean).join(' · ')}
-      labelCif={(factura.pais ?? 'España') === 'Francia' ? 'SIRET' : 'CIF'}
+      labelCif={(factura.pais ?? 'España') === 'Francia' ? 'SIRET' : 'NIF'}
       camposDocumento={[
         { label: idiomaCorto === 'fr' ? 'Date facture' : 'Fecha factura', valor: factura.fecha_factura ?? '' },
         { label: idiomaCorto === 'fr' ? 'Échéance' : 'Vencimiento', valor: factura.fecha_vence ?? '' },

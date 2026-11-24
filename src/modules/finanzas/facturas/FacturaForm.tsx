@@ -828,7 +828,7 @@ export function FacturaForm({
             clienteNombre={form.cliente_nombre}
             clienteDir={form.cliente_dir}
             clienteContacto={[form.cliente_tel, form.cliente_email].filter(Boolean).join(' · ')}
-            labelCif={form.pais === 'Francia' ? 'SIRET' : 'CIF'}
+            labelCif={form.pais === 'Francia' ? 'SIRET' : 'NIF'}
             camposDocumento={[
               { label: idiomaCorto === 'fr' ? 'Date facture' : 'Fecha factura', valor: form.fecha_factura },
               { label: idiomaCorto === 'fr' ? 'Échéance' : 'Vencimiento', valor: form.fecha_vence },

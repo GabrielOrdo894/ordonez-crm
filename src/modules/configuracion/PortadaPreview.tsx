@@ -187,7 +187,7 @@ export function PortadaPreview({
           {dirL2 && <p>{dirL2}</p>}
           {entidad.telefono && <p>{entidad.telefono}</p>}
           {entidad.email && <p>{entidad.email}</p>}
-          {entidad.identificador && <p>{pais === 'Francia' ? 'SIRET' : 'CIF'}: {entidad.identificador}</p>}
+          {entidad.identificador && <p>{pais === 'Francia' ? 'SIRET' : 'NIF'}: {entidad.identificador}</p>}
           {entidad.identificador_extra && (
             <p>{pais === 'Francia' ? `TVA: ${entidad.identificador_extra}` : entidad.identificador_extra}</p>
           )}

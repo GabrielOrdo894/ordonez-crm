@@ -102,7 +102,7 @@ export function PresupuestoPreview({ presupuesto }: { presupuesto: Presupuesto }
       clienteContacto={[presupuesto.cliente_tel, presupuesto.cliente_email]
         .filter(Boolean)
         .join(' · ')}
-      labelCif={(presupuesto.pais ?? 'España') === 'Francia' ? 'SIRET' : 'CIF'}
+      labelCif={(presupuesto.pais ?? 'España') === 'Francia' ? 'SIRET' : 'NIF'}
       camposDocumento={[
         { label: idiomaCorto === 'fr' ? 'Numéro' : 'Número', valor: presupuesto.numero ?? '—' },
         {

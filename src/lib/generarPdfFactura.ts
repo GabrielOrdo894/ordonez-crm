@@ -130,7 +130,7 @@ async function construirPdfFactura(f: Factura) {
   const pais = f.pais ?? paisDesdeTipoIva(f.tipo_iva) ?? 'España';
   // La etiqueta del identificador fiscal depende del país del cliente, no del idioma del documento
   // (un devis en español para un cliente francés sigue mostrando SIRET, no CIF).
-  const labelCif = pais === 'Francia' ? 'SIRET' : 'CIF';
+  const labelCif = pais === 'Francia' ? 'SIRET' : 'NIF';
   const tituloDoc = tituloDocumentoFactura(f.tipo, idioma);
   const { entidad, logoUrl } = await cargarEntidad(pais);
   const config = await cargarConfigCompleta();
