@@ -78,6 +78,21 @@ export function deducirPaisZona(opts: {
   return { pais, zona };
 }
 
+// Zona de trabajo (2026-12-07, decisión de Gabriel tras una visita reservada sola en Reims): la web solo
+// agenda visitas a menos de 60 km de Hendaya (de Bayona a San Sebastián y Bera). Con coordenadas manda
+// la distancia (Bidart o Anglet son «Autre FR» y sí son zona); sin ellas, que la zona no sea «Otro».
+const HENDAYA = { lat: 43.3594, lng: -1.7741 };
+export const RADIO_ZONA_KM = 60;
+
+export function estaEnZona(opts: { lat: number | null; lng: number | null; zona: string }): boolean {
+  if (opts.lat == null || opts.lng == null) return !Object.values(ZONA_OTRO).includes(opts.zona);
+  const rad = (g: number) => (g * Math.PI) / 180;
+  const dLat = rad(opts.lat - HENDAYA.lat);
+  const dLng = rad(opts.lng - HENDAYA.lng);
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(HENDAYA.lat)) * Math.cos(rad(opts.lat)) * Math.sin(dLng / 2) ** 2;
+  return 2 * 6371 * Math.asin(Math.sqrt(h)) <= RADIO_ZONA_KM;
+}
+
 // La web ofrece «Otra reforma»; en el catálogo de tipos del CRM es «Otro».
 export function tipoVisitaDesdeWeb(tipo: string): string {
   return !tipo || tipo === 'Otra reforma' ? 'Otro' : tipo;

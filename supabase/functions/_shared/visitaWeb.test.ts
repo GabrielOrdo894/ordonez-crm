@@ -4,6 +4,7 @@ import {
   deducirPaisZona,
   dividirNombreCompleto,
   empleadoPorIdioma,
+  estaEnZona,
   formatearTelefonoVisual,
   textoFechaHora,
   tipoVisitaDesdeWeb,
@@ -14,6 +15,19 @@ import {
 } from '../../../src/modules/clientes/types';
 
 describe('visita reservada desde la web', () => {
+  it('solo agenda visitas dentro de la zona de trabajo (60 km de Hendaya)', () => {
+    expect(estaEnZona({ lat: 43.3594, lng: -1.7741, zona: 'Hendaye' })).toBe(true);
+    expect(estaEnZona({ lat: 43.4375, lng: -1.5906, zona: 'Autre FR' })).toBe(true); // Bidart
+    expect(estaEnZona({ lat: 43.4929, lng: -1.4748, zona: 'Bayonne' })).toBe(true);
+    expect(estaEnZona({ lat: 43.3183, lng: -1.9812, zona: 'Donostia/San Sebastián' })).toBe(true);
+    expect(estaEnZona({ lat: 49.2304539, lng: 4.0005187, zona: 'Autre FR' })).toBe(false); // Reims
+    expect(estaEnZona({ lat: 40.4168, lng: -3.7038, zona: 'Otro ES' })).toBe(false); // Madrid
+    expect(estaEnZona({ lat: 43.263, lng: -2.935, zona: 'Otro ES' })).toBe(false); // Bilbao
+    // Sin coordenadas decide la zona.
+    expect(estaEnZona({ lat: null, lng: null, zona: 'Irún' })).toBe(true);
+    expect(estaEnZona({ lat: null, lng: null, zona: 'Autre FR' })).toBe(false);
+  });
+
   it('país y zona: dirección de Places primero, luego municipio, luego idioma', () => {
     expect(deducirPaisZona({ municipio: 'Irún', ciudad: '', paisDireccion: '', idioma: 'es' })).toEqual({ pais: 'España', zona: 'Irún' });
     expect(deducirPaisZona({ municipio: 'Donostia', ciudad: '', paisDireccion: '', idioma: 'es' })).toEqual({ pais: 'España', zona: 'Donostia/San Sebastián' });

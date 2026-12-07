@@ -31,6 +31,7 @@ import {
   deducirPaisZona,
   dividirNombreCompleto,
   empleadoPorIdioma,
+  estaEnZona,
   formatearTelefonoVisual,
   sumarMinutos,
   textoFechaHora,
@@ -166,6 +167,22 @@ type DatosReserva = {
 // Crea la visita del hueco elegido en la web y devuelve las líneas para el aviso interno. Los fallos
 // no se propagan: la solicitud ya está guardada y la respuesta al navegador no depende de esto.
 async function reservarVisitaWeb(supabase: SupabaseClient, d: DatosReserva): Promise<string[]> {
+  // 0. Fuera de la zona de trabajo no se agenda nada: la solicitud queda «Nueva» y el equipo responde a mano.
+  const { pais, zona } = deducirPaisZona({ municipio: d.municipio, ciudad: d.ciudad, paisDireccion: d.paisDireccion, idioma: d.idioma });
+  if (!estaEnZona({ lat: d.lat, lng: d.lng, zona })) {
+    const aviso = 'Fuera de zona: no se ha creado la visita';
+    const { data: sol, error: errorLeer } = await supabase.from('solicitudes').select('comentario_cliente').eq('id', d.solicitudId).single();
+    if (errorLeer) console.error('Leer comentario:', errorLeer.message);
+    else {
+      const { error: errorComentario } = await supabase
+        .from('solicitudes')
+        .update({ comentario_cliente: [sol.comentario_cliente, aviso].filter(Boolean).join('\n') })
+        .eq('id', d.solicitudId);
+      if (errorComentario) console.error('Comentario fuera de zona:', errorComentario.message);
+    }
+    return [`${aviso} (${d.direccion}). Hay que avisar al cliente de que no trabajamos allí`];
+  }
+
   // 1. El hueco sigue libre (mismo criterio que huecos-visita).
   const { data: ocupadas, error: errorOcupadas } = await supabase
     .from('visitas')
@@ -194,7 +211,6 @@ async function reservarVisitaWeb(supabase: SupabaseClient, d: DatosReserva): Pro
   }
 
   // 2. La visita, con los mismos valores que el alta de VisitaForm.tsx.
-  const { pais, zona } = deducirPaisZona({ municipio: d.municipio, ciudad: d.ciudad, paisDireccion: d.paisDireccion, idioma: d.idioma });
   const { nombre, apellidos } = dividirNombreCompleto(d.nombreCompleto);
   const nueva = {
     nombre,
