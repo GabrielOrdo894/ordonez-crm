@@ -16,6 +16,8 @@ const CLIENT_ID = import.meta.env.VITE_GCAL_CLIENT_ID;
 // reconectado Gmail por separado.
 const SCOPE_CALENDAR = 'https://www.googleapis.com/auth/calendar.events';
 const SCOPE_GMAIL = 'https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.send';
+// Search Console (seguimiento de posiciones, 2026-12-10): solo lectura, token propio `refresh_token_gsc`.
+const SCOPE_SEARCH_CONSOLE = 'https://www.googleapis.com/auth/webmasters.readonly';
 
 // Token de acceso compartido, renovado en segundo plano vía la Edge Function
 // `google-token` a partir del refresh_token guardado en la tabla `google_config`.
@@ -29,7 +31,7 @@ let tokenEnMemoria: { access_token: string; expires_at: number } | null = null;
 // e iniciar el flujo con SU PROPIA cuenta de Google, y google-oauth-callback guardaba ese
 // refresh_token como si fuera la conexión oficial de la empresa. Ver el comentario grande en
 // google-oauth-callback/index.ts para el detalle completo.
-async function iniciarConexionGoogle(purpose: 'calendar' | 'gmail', scope: string, volverA: string) {
+async function iniciarConexionGoogle(purpose: 'calendar' | 'gmail' | 'searchconsole', scope: string, volverA: string) {
   const redirectUri = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/google-oauth-callback`;
   const { data, error } = await supabase.functions.invoke('google-oauth-iniciar', {
     body: { purpose, volverA: `${window.location.origin}${volverA}` },
@@ -55,6 +57,10 @@ export async function iniciarConexionGoogleCalendar(volverA: string = window.loc
 
 export async function iniciarConexionGmail(volverA: string = window.location.pathname) {
   await iniciarConexionGoogle('gmail', SCOPE_GMAIL, volverA);
+}
+
+export async function iniciarConexionSearchConsole(volverA: string = window.location.pathname) {
+  await iniciarConexionGoogle('searchconsole', SCOPE_SEARCH_CONSOLE, volverA);
 }
 
 async function obtenerAccessToken(forzarRenovacion = false): Promise<string> {

@@ -22,7 +22,7 @@ Deno.serve(async (req: Request) => {
 
   try {
     const { purpose, volverA } = await req.json();
-    if (purpose !== 'calendar' && purpose !== 'gmail') return jsonResponse({ error: 'purpose inválido' }, 400);
+    if (purpose !== 'calendar' && purpose !== 'gmail' && purpose !== 'searchconsole') return jsonResponse({ error: 'purpose inválido' }, 400);
     if (!volverA || typeof volverA !== 'string') return jsonResponse({ error: 'Falta volverA' }, 400);
 
     const supabase = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);

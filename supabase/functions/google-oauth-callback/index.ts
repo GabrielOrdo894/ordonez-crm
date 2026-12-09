@@ -60,7 +60,7 @@ Deno.serve(async (req: Request) => {
   if (errorEstado || !estado || estado.used_at || Date.now() - new Date(estado.created_at).getTime() > STATE_VIGENCIA_MS) {
     return Response.redirect(`${VOLVER_A_POR_DEFECTO}?gcal=error`, 302);
   }
-  const purpose = estado.purpose === 'gmail' ? 'gmail' : 'calendar';
+  const purpose = estado.purpose === 'gmail' || estado.purpose === 'searchconsole' ? estado.purpose : 'calendar';
   const volverA = volverASeguro(estado.volver_a);
 
   // Marca el token como usado ANTES de intercambiar el code — de un solo uso, no se puede
@@ -105,7 +105,8 @@ Deno.serve(async (req: Request) => {
     return Response.redirect(`${volverA}?gcal=error`, 302);
   }
 
-  const columna = purpose === 'gmail' ? 'refresh_token_gmail' : 'refresh_token';
+  const columna =
+    purpose === 'gmail' ? 'refresh_token_gmail' : purpose === 'searchconsole' ? 'refresh_token_gsc' : 'refresh_token';
   const { error } = await supabaseEstado
     .from('google_config')
     .upsert({ id: 1, [columna]: tokenData.refresh_token, updated_at: new Date().toISOString() });

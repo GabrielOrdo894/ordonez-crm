@@ -17,6 +17,7 @@ import {
 import { Users, TrendingUp, Handshake, Settings, Download } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 import { TOOLTIP_STYLE } from '../../lib/chartStyles';
+import SeoPosicionesPanel from './SeoPosicionesPanel';
 import { Select } from '../../components/ui/Select';
 import { Input } from '../../components/ui/Input';
 import { Button } from '../../components/ui/Button';
@@ -779,6 +780,8 @@ export default function DashboardPage() {
           )}
         </div>
       </div>
+
+      <SeoPosicionesPanel />
 
       <div className="bg-surface border border-gray-200 rounded-sm p-4">
         <p className="text-xs font-semibold uppercase tracking-widest text-gray-400 border-b border-gray-200 pb-2 mb-3">
