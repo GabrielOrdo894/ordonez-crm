@@ -4,10 +4,18 @@ import { useGerantConfig } from './useGerantConfig';
 import { useResultadoEjercicio } from './useResultadoEjercicio';
 import { useEcheances } from './useEcheances';
 import { useDeficitAnterior } from './useEjercicioFiscal';
+import { useAssuranceDecennale } from './useAssuranceDecennale';
 import { calcularIS, calcularTNS, imputacionMaximaDeficit, limitesEjercicio, mesesRemuneradosEjercicio } from './calculos';
 import { formatearPrecio } from '../finanzas/lineas';
 
-export type TipoAlertaFiscal = 'tramo_cerca' | 'tramo_superado' | 'tva_declarable' | 'tva_urgente' | 'echeance_urgente';
+export type TipoAlertaFiscal =
+  | 'tramo_cerca'
+  | 'tramo_superado'
+  | 'tva_declarable'
+  | 'tva_urgente'
+  | 'echeance_urgente'
+  | 'baremos_faltan'
+  | 'decennale';
 
 export type AlertaFiscal = {
   id: string;
@@ -25,7 +33,8 @@ function diasRestantes(fecha: string) {
 }
 
 export function useAlertasFiscales() {
-  const { config } = useFiscalConfig();
+  const { config, anioSinBaremos, anioBaremos } = useFiscalConfig();
+  const { vencimiento: vencimientoDecennale } = useAssuranceDecennale();
   const { gerantConfig } = useGerantConfig();
   const anio = new Date().getFullYear();
   const ejercicio = limitesEjercicio(anio);
@@ -35,6 +44,43 @@ export function useAlertasFiscales() {
 
   const alertas = useMemo<AlertaFiscal[]>(() => {
     const lista: AlertaFiscal[] = [];
+
+    // 0. Baremos del año sin cargar (fiscal_config por año, 2026-12-10): mejor avisar que calcular en
+    // silencio el IS, las cotisations y la renta con los del año anterior.
+    if (anioSinBaremos) {
+      lista.push({
+        id: `baremos_faltan_${anioSinBaremos}`,
+        tipo: 'baremos_faltan',
+        titulo: `Faltan los baremos de ${anioSinBaremos}`,
+        mensaje: `fiscal_config no tiene todavía el PASS, los tramos de IS e IR ni los tipos TNS de ${anioSinBaremos}. Hasta cargarlos, Fiscalidad calcula con los de ${anioBaremos}.`,
+        buenasPracticas: [
+          'Carga las filas del nuevo año en fiscal_config (columna anio) con las cifras oficiales: PASS (urssaf.fr), barème del IR (loi de finances), tipos de IS y de cotisations TNS.',
+          'Si una cifra no cambia, cópiala igualmente con el año nuevo: así queda constancia de que se ha revisado.',
+        ],
+      });
+    }
+
+    // 0b. Assurance décennale: aviso 60 días antes del vencimiento (lo prometía TabDocumentos y solo
+    // estaba el texto de la tarjeta del Calendario). Vencida, sigue avisando.
+    if (vencimientoDecennale) {
+      const dias = diasRestantes(vencimientoDecennale);
+      if (dias < 60) {
+        const fecha = new Date(`${vencimientoDecennale}T00:00:00`).toLocaleDateString('es', { day: '2-digit', month: 'short', year: 'numeric' });
+        lista.push({
+          id: `decennale_${vencimientoDecennale}`,
+          tipo: 'decennale',
+          titulo: dias < 0 ? 'Assurance décennale vencida' : `La assurance décennale vence en ${dias} día${dias === 1 ? '' : 's'}`,
+          mensaje:
+            dias < 0
+              ? `La póliza venció el ${fecha}. Sin ella no se puede trabajar en obra en Francia ni emitir devis con la mención obligatoria.`
+              : `La póliza vence el ${fecha}. Pide la renovación y la nueva attestation a la aseguradora.`,
+          buenasPracticas: [
+            'Pide a la aseguradora la attestation del nuevo periodo y guarda la nueva fecha en Fiscalidad → Calendario fiscal.',
+            'Comprueba que los datos de la póliza de los PDF de presupuestos y facturas siguen siendo los mismos.',
+          ],
+        });
+      }
+    }
 
     // 1. Tramo 15% del IS: cerca o superado
     // Prorrateado por meses transcurridos, no por la duración total del ejercicio — ver
@@ -118,7 +164,9 @@ export function useAlertasFiscales() {
 
     // 3. Otras échéances urgentes (no CA3): acomptes/solde IS, CFE, liasse, dépôt comptes
     for (const e of echeances) {
-      if (e.completada || e.tipo === 'CA3') continue;
+      // Los pagos provisionales de la URSSAF son un prélèvement automático mensual: con 14 días de margen
+      // la campana avisaría medio mes, todos los meses. Les basta el email de avisos-fiscales.
+      if (e.completada || e.tipo === 'CA3' || e.tipo === 'COTISATIONS_PROVISIONALES') continue;
       const dias = diasRestantes(e.fecha_limite);
       if (dias < 0 || dias >= 14) continue;
       lista.push({
@@ -135,7 +183,7 @@ export function useAlertasFiscales() {
     }
 
     return lista;
-  }, [config, gerantConfig, beneficioBruto, remuneracionRegistrada, cotisacionesRegistradas, echeances, ejercicio, deficitAnterior]);
+  }, [config, gerantConfig, beneficioBruto, remuneracionRegistrada, cotisacionesRegistradas, echeances, ejercicio, deficitAnterior, anioSinBaremos, anioBaremos, vencimientoDecennale]);
 
   return { alertas, cargando: cargandoResultado || cargandoEcheances };
 }

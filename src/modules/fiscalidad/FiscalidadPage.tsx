@@ -6,6 +6,7 @@ import {
   CalendarClock,
   Landmark,
   ClipboardCheck,
+  AlertTriangle,
   type LucideIcon,
 } from 'lucide-react';
 import AsistenteIvaPage from '../contabilidad/AsistenteIvaPage';
@@ -22,6 +23,8 @@ import { TabInmovilizado } from './TabInmovilizado';
 import { TabLiasseFiscale } from './TabLiasseFiscale';
 import { TabCierreEjercicio } from './TabCierreEjercicio';
 import { Faq } from './Faq';
+import { useFiscalConfig } from './useFiscalConfig';
+import { useCalendarioFiscalAutomatico } from './useCalendarioFiscal';
 
 type Pestana =
   | 'dashboard'
@@ -84,6 +87,9 @@ export default function FiscalidadPage() {
   const [anioFiscal, setAnioFiscal] = useState(new Date().getFullYear());
 
   const grupoActivo = NAV.filter(esGrupo).find((item) => item.tabs.includes(pestana));
+  // Calendario del año (y desde diciembre el del siguiente) e importes estimados, al abrir Fiscalidad.
+  useCalendarioFiscalAutomatico();
+  const { anioSinBaremos, anioBaremos } = useFiscalConfig();
 
   return (
     <div>
@@ -95,6 +101,17 @@ export default function FiscalidadPage() {
           Reformas Ordoñez.
         </InfoTooltip>
       </h1>
+
+      {anioSinBaremos && (
+        <div className="mb-4 bg-amber-50 border border-amber-300 rounded-sm px-3 py-2 flex items-start gap-2 text-xs text-amber-800">
+          <AlertTriangle size={14} className="shrink-0 mt-0.5" />
+          <span>
+            Faltan los baremos de {anioSinBaremos} en fiscal_config (PASS, tramos de IS e IR, tipos TNS…). Mientras
+            no se carguen, los cálculos de {anioSinBaremos} usan los de {anioBaremos}: no son fiables hasta
+            actualizarlos.
+          </span>
+        </div>
+      )}
 
       <div className={`flex items-center gap-2 flex-wrap ${grupoActivo ? 'mb-2' : 'mb-4'}`}>
         {NAV.map((item) => {

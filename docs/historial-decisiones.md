@@ -1193,3 +1193,37 @@
   ordonezrenov.com y política de privacidad) y se pasó a «En producción», sin verificar: al conectar sale el aviso
   «app no verificada» (Configuración avanzada → Ir a…), límite de 100 usuarios. Los tokens emitidos en modo prueba
   siguen caducando: hay que reconectar una vez Calendar, Gmail y Search Console desde el CRM.
+- **Fiscalidad: calendario automático, importes estimados, avisos por email y baremos por año** (2026-12-10,
+  aprobado por Gabriel; sin aplicar ni desplegar):
+  - **Calendario**: `useCalendarioFiscalAutomatico` (montado en `FiscalidadPage`) genera al abrir Fiscalidad el año en
+    curso si falta y, desde el 1 de diciembre, el siguiente. Idempotente también en la base: restricción única
+    `(tipo, fecha_limite)` y upsert con `ignoreDuplicates`. El selector de `TabCalendario` va de 2026 al año siguiente
+    (o al último con échéances).
+  - **Pagos provisionales URSSAF** (`COTISATIONS_PROVISIONALES`) desde 2027: prélèvement mensual el día 5 (claves
+    `tns_provisional_periodicidad` 1/3 y `tns_provisional_dia`; trimestral = 5/2, 5/5, 5/8, 5/11). En 2026 no se
+    generan (calendario del alta sin confirmar, auditoría 2026-10-09). No salen en la campana (son domiciliación
+    mensual); sí en el email.
+  - **`importe_estimado`** (siempre «estimado» en pantalla y email), todo desde `generarEcheances(anio, config, datos)`:
+    CA3 = lo declarado en el asistente (línea 32/28 de `declaraciones_iva`) o la TVA neta del libro del mes
+    (`tvaNetaPorMes`: 44571 + 4452 − 4456x, sin las OD; cuadra al euro con septiembre y octubre). El cálculo del
+    asistente está dentro de `AsistenteIvaPage` (contabilidad) y no se podía extraer sin tocarlo: pendiente sacarlo a
+    una función pura. Acomptes de IS = 25 % del IS del ejercicio anterior llevado a 12 meses, nada si no pasa de
+    3.000 €, en 2027 marzo 0 y junio 50 % (`importeAcompteIS`); solde = IS − acomptes; CFE solo con `cfe_importe`;
+    provisionales = `calcularTNS` de la rémunération configurada / 12 (o / 4). Se refrescan al abrir Fiscalidad.
+  - **Avisos por email**: Edge Function `avisos-fiscales` + cron `avisos-fiscales-diario` (06:15 UTC). Échéances no
+    hechas que vencen en ≤ 7 días, un email a reformasordonezeus@gmail.com por SMTP, una sola vez por échéance
+    (`aviso_enviado_en`, se marca tras el envío). Lógica pura en `_shared/estimacionFiscal.ts`, que también importa el
+    frontend (una sola copia).
+  - **`fiscal_config` por año**: columna `anio` (null = claves de calendario), única `(clave, anio)` NULLS NOT DISTINCT,
+    `pass_2026` → `pass`, los baremos actuales marcados 2026. `resolverConfigFiscal` usa el año pedido y, si es
+    posterior al último cargado, `anioSinBaremos`: aviso en Fiscalidad y en la campana («faltan los baremos de 2027»),
+    calculando mientras con los del último año. `useEjercicioFiscal(anio)` usa los baremos de su año.
+  - **Assurance décennale**: aviso real en la campana 60 días antes (y vencida). Hook `useAssuranceDecennale.ts`.
+  - **Inmovilizado**: botón «Generar dotaciones del ejercicio» con resumen (activos, importes, total) antes de
+    confirmar; usa `generarDotacionEjercicio`, idempotente.
+  - Textos: FAQ de Cotisations (ejemplos con el baremo real, mínimo TNS ≈ 1.250-1.300 €/año) y Documentos (el acta de
+    aprobación está en Cierre de ejercicio).
+  - **Edifiscale**: no hay documentación pública del importador. El CSV de `LibroMayorPage` coincide con el modelo
+    real (`Compte;Libellé;Débit;Crédit`, 6 dígitos, coma decimal, saldos) salvo en que entrecomilla todos los campos
+    y usa CRLF (el modelo: sin comillas, LF) y en que una cuenta de más de 6 dígitos no se recorta. Probar con un
+    import real antes de la liasse de 2026.

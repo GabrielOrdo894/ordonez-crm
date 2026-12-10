@@ -85,7 +85,7 @@ function RegistreDecisiones() {
       <p className="text-sm font-medium text-gray-900 mb-2">Registre des décisions — generadas desde el CRM o por el agente</p>
       {!data || data.length === 0 ? (
         <p className="text-xs text-gray-400">
-          Todavía no se ha generado ninguna décision — usa el botón en "Cotisations URSSAF" o "Impôt sur les Sociétés".
+          Todavía no se ha generado ninguna décision — usa el botón en "Cotisations URSSAF" o "Cierre de ejercicio".
         </p>
       ) : (
         <table className="w-full border-collapse text-xs">
@@ -175,7 +175,7 @@ const CATEGORIAS: Categoria[] = [
     intro: 'Ligados a la vida de la EURL como sociedad, no solo a Hacienda.',
     documentos: [
       { nombre: "Décision de l'associé unique — rémunération del gérant", descripcion: 'Fija formalmente el salario anual de Mario como gérant, con cita a los estatutos reales.', estado: 'generado', detalle: 'Botón "Generar decisión" en la pestaña "Cotisations URSSAF".', ruta: '/fiscalidad/cotisations', rutaLabel: 'Ir a generar' },
-      { nombre: "Décision de l'associé unique — aprobación de cuentas", descripcion: 'Aprueba las cuentas del ejercicio y la afectación del resultado antes de poder depositarlas en el Greffe.', estado: 'generado', detalle: 'Botón "Décision d\'approbation des comptes" en la pestaña "Impôt sur les Sociétés".', ruta: '/fiscalidad/is', rutaLabel: 'Ir a generar' },
+      { nombre: "Décision de l'associé unique — aprobación de cuentas", descripcion: 'Aprueba las cuentas del ejercicio y la afectación del resultado antes de poder depositarlas en el Greffe.', estado: 'generado', detalle: 'Botón "Décision d\'approbation des comptes" en la pestaña "Cierre de ejercicio".', ruta: '/fiscalidad/cierre', rutaLabel: 'Ir a generar' },
       { nombre: 'Dépôt des comptes annuels au Greffe', descripcion: 'Deposita las cuentas en el Registre du Commerce et des Sociétés, haciéndolas públicas.', estado: 'recordatorio', detalle: 'Échéance "DEPOT_COMPTES" en el Calendario fiscal.', ruta: '/fiscalidad/calendario', rutaLabel: 'Ver échéance' },
       { nombre: 'Registre des décisions de l\'associé unique', descripcion: 'Libro cosido y foliado donde se consignan y numeran todas las décisions (incluida la de rémunération y la de aprobación de cuentas).', estado: 'generado', detalle: 'El CRM lleva un registro digital de apoyo cada vez que generas una décision — ver tabla abajo.' },
     ],

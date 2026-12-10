@@ -2,9 +2,10 @@ import { useEffect } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../../lib/supabase';
 import { useToast } from '../../hooks/useToast';
+import { resolverConfigFiscal } from './calculos';
 import type { FiscalConfig } from './types';
 
-export function useFiscalConfig() {
+export function useFiscalConfig(anio: number = new Date().getFullYear()) {
   const queryClient = useQueryClient();
   const toast = useToast();
 
@@ -26,15 +27,16 @@ export function useFiscalConfig() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [error]);
 
-  const mapa = new Map((data ?? []).map((c) => [c.clave, c.valor]));
-  const config = (clave: string, porDefecto: number) => mapa.get(clave) ?? porDefecto;
-
-  const fuentesPorClave = new Map((data ?? []).map((c) => [c.clave, c.fuente]));
-  const fuente = (clave: string) => fuentesPorClave.get(clave) || null;
+  // Baremos por año (2026-12-10): `config` resuelve con los del año pedido (por defecto el año en curso)
+  // y `anioSinBaremos` avisa si ese año todavía no tiene los suyos cargados — ver resolverConfigFiscal.
+  const filas = data ?? [];
+  const { config, fuente, anioBaremos, anioSinBaremos } = resolverConfigFiscal(filas, anio);
+  const configDe = (otroAnio: number) => resolverConfigFiscal(filas, otroAnio).config;
 
   const guardarMutation = useMutation({
+    // Solo claves de calendario (sin año): ConfiguracionPage. La restricción única es (clave, anio).
     mutationFn: async (valores: { clave: string; valor: number; descripcion?: string }[]) => {
-      const { error } = await supabase.from('fiscal_config').upsert(valores, { onConflict: 'clave' });
+      const { error } = await supabase.from('fiscal_config').upsert(valores, { onConflict: 'clave,anio' });
       if (error) throw error;
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['fiscal_config'] }),
@@ -46,9 +48,12 @@ export function useFiscalConfig() {
 
   return {
     config,
+    configDe,
     fuente,
+    anioBaremos,
+    anioSinBaremos: isLoading ? null : anioSinBaremos,
     cargando: isLoading,
-    filas: data ?? [],
+    filas,
     guardar: guardarMutation.mutate,
     guardando: guardarMutation.isPending,
   };
