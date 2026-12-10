@@ -4,8 +4,9 @@ import DashboardGeneralPage from './DashboardGeneralPage';
 import DashboardPage from './DashboardPage';
 import DashboardContablePage from '../contabilidad/DashboardContablePage';
 import RentabilidadPage from './RentabilidadPage';
+import SeoKeywordsPage from './SeoKeywordsPage';
 
-type Pestana = 'general' | 'marketing' | 'contabilidad' | 'rentabilidad';
+type Pestana = 'general' | 'marketing' | 'keywords' | 'contabilidad' | 'rentabilidad';
 
 function pestanaPorDefecto(rol: string): Pestana {
   if (rol === 'contable') return 'contabilidad';
@@ -15,8 +16,10 @@ function pestanaPorDefecto(rol: string): Pestana {
 
 export default function DashboardHubPage() {
   const { rol } = useAuth();
-  const [pestana, setPestana] = useState<Pestana>('general');
-  const pestanaTocada = useRef(false);
+  // La vuelta del permiso de Search Console (?purpose=searchconsole) abre directamente Keywords.
+  const vieneDeSearchConsole = new URLSearchParams(window.location.search).get('purpose') === 'searchconsole';
+  const [pestana, setPestana] = useState<Pestana>(vieneDeSearchConsole ? 'keywords' : 'general');
+  const pestanaTocada = useRef(vieneDeSearchConsole);
   useEffect(() => {
     if (!pestanaTocada.current) setPestana(pestanaPorDefecto(rol));
   }, [rol]);
@@ -28,6 +31,7 @@ export default function DashboardHubPage() {
           [
             { value: 'general', label: 'General' },
             { value: 'marketing', label: 'Marketing' },
+            { value: 'keywords', label: 'Keywords' },
             { value: 'contabilidad', label: 'Contabilidad' },
             { value: 'rentabilidad', label: 'Rentabilidad' },
           ] as const
@@ -51,6 +55,7 @@ export default function DashboardHubPage() {
 
       {pestana === 'general' && <DashboardGeneralPage />}
       {pestana === 'marketing' && <DashboardPage />}
+      {pestana === 'keywords' && <SeoKeywordsPage />}
       {pestana === 'contabilidad' && <DashboardContablePage />}
       {pestana === 'rentabilidad' && <RentabilidadPage />}
     </div>

@@ -1178,3 +1178,11 @@
   página (`/fr/…`), no el país de quien busca.
 - `SeoPosicionesPanel.tsx` en Dashboard → Marketing: tabla por keyword con la página que posiciona, cambio frente al
   período anterior, «suben/bajan» (mínimo 10 impresiones) y gráfico diario con el eje invertido.
+- (10/12, tarde) El seguimiento pasa a ser un dashboard propio: pestaña **Keywords** en `/dashboard`
+  (`SeoKeywordsPage.tsx`, sustituye a `SeoPosicionesPanel.tsx`, que sale de Marketing). Diseño elegido por Gabriel
+  entre 8 propuestas: cifras clave arriba (posición media con tendencia, top 10, suben/bajan, clics), barra de reparto
+  por tramos y gráfico de posición media + impresiones por día; tabla densa con pestañas (Todas, Seguidas, Top 10,
+  Oportunidades 11-20, Suben, Caen), minigráfico de tendencia por fila y sin columnas de impresiones ni clics; al pulsar
+  una keyword se abre el detalle a la derecha (gráfico con la franja del top 10, páginas que han salido). Funciones
+  nuevas `seo_series` (serie diaria, último día y mejor posición por keyword) y `seo_diario` (media diaria ponderada).
+  La vuelta del permiso de Search Console (`?purpose=searchconsole`) abre directamente la pestaña Keywords.
