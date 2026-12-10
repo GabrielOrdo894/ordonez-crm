@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { codificarLatin9, construirFec, nombreFicheroFec, type AsientoFec } from './fec';
+import { codificarLatin9, construirFec, nombreFicheroFec, validarFec, type AsientoFec } from './fec';
 
 const base = { documento_tipo: 'factura', tipo_evento: 'creacion', pago_id: null, created_at: '2026-09-24T10:00:00Z', concepto: 'F-1 — Cliente' };
 const asientos: AsientoFec[] = [
@@ -77,5 +77,43 @@ describe('codificarLatin9: signos tipográficos', () => {
     const bytes = codificarLatin9('F-2026-0001 — Compte d’attente');
     const texto = String.fromCharCode(...bytes);
     expect(texto).toBe("F-2026-0001 - Compte d'attente");
+  });
+});
+
+describe('validarFec', () => {
+  const ejercicio = { inicio: '2026-07-01', fin: '2026-12-31' };
+  const fec = construirFec(asientos, ejercicio, new Map([['f1', 'F-2026-0001']]));
+  const filas = fec.split('\r\n').filter(Boolean).map((l) => l.split('\t'));
+  const romper = (i: number, col: number, valor: string) => {
+    const copia = filas.map((f) => [...f]);
+    copia[i][col] = valor;
+    return copia.map((f) => f.join('\t')).join('\r\n');
+  };
+  const mensajes = (contenido: string, e?: typeof ejercicio) =>
+    validarFec(contenido, e)
+      .map((p) => p.mensaje)
+      .join(' | ');
+
+  it('el FEC generado no tiene problemas', () => {
+    expect(validarFec(fec, ejercicio)).toEqual([]);
+  });
+
+  it('detecta separador, columnas, fechas, campos vacíos, importes y descuadres', () => {
+    expect(mensajes(fec.replace(/\t/g, '|'))).toMatch(/«\|»/);
+    expect(mensajes(romper(1, 3, '20260931'))).toMatch(/EcritureDate «20260931»/);
+    expect(mensajes(romper(1, 5, ''))).toMatch(/CompteLib está vacío/);
+    expect(mensajes(romper(1, 11, '605,01'))).toMatch(/VE00001 no cuadra/);
+    expect(mensajes(romper(1, 11, '605.00'))).toMatch(/coma decimal/);
+    expect(mensajes(romper(1, 3, '20260101'), ejercicio)).toMatch(/fuera del ejercicio/);
+    const conColumnaDeMas = fec
+      .split('\r\n')
+      .map((l, i) => (i === 2 ? `${l}\textra` : l))
+      .join('\r\n');
+    expect(validarFec(conColumnaDeMas)[0]).toEqual({ linea: 3, mensaje: 'Tiene 19 columnas (deben ser 18).' });
+  });
+
+  it('detecta huecos en la numeración de un diario', () => {
+    const conHueco = filas.map((f) => f.map((c) => (c === 'BQ00001' ? 'BQ00002' : c)).join('\t')).join('\r\n');
+    expect(mensajes(conHueco)).toMatch(/Diario BQ: la numeración de escrituras no es continua \(faltan 1\)/);
   });
 });
