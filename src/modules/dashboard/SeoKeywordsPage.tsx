@@ -51,6 +51,22 @@ const TRAMOS = [
   { etiqueta: '51+', hasta: Infinity, color: 'bg-gray-200' },
 ] as const;
 
+// Supabase devuelve como mucho 1 000 filas por petición y hay ~1 500 keywords: se piden por páginas.
+async function rpcCompleto<T>(fn: 'seo_resumen' | 'seo_series', args: Record<string, string>): Promise<T[]> {
+  const PAGINA = 1000;
+  const todas: T[] = [];
+  for (let desdeFila = 0; ; desdeFila += PAGINA) {
+    const { data, error } = await supabase
+      .rpc(fn, args)
+      .order('keyword')
+      .order('idioma')
+      .range(desdeFila, desdeFila + PAGINA - 1);
+    if (error) throw error;
+    todas.push(...((data ?? []) as T[]));
+    if (!data || data.length < PAGINA) return todas;
+  }
+}
+
 const num = (v: number, d = 1) => v.toLocaleString('es', { maximumFractionDigits: d });
 
 function mediaPonderada(puntos: PuntoDiario[]): number | null {
@@ -154,20 +170,12 @@ export default function SeoKeywordsPage() {
 
   const { data: resumen, isLoading } = useQuery({
     queryKey: ['seo-resumen', desde, hasta],
-    queryFn: async () => {
-      const { data, error } = await supabase.rpc('seo_resumen', { p_desde: desde, p_hasta: hasta });
-      if (error) throw error;
-      return (data ?? []) as FilaResumen[];
-    },
+    queryFn: () => rpcCompleto<FilaResumen>('seo_resumen', { p_desde: desde, p_hasta: hasta }),
   });
 
   const { data: series } = useQuery({
     queryKey: ['seo-series', desde, hasta],
-    queryFn: async () => {
-      const { data, error } = await supabase.rpc('seo_series', { p_desde: desde, p_hasta: hasta });
-      if (error) throw error;
-      return (data ?? []) as FilaSerie[];
-    },
+    queryFn: () => rpcCompleto<FilaSerie>('seo_series', { p_desde: desde, p_hasta: hasta }),
   });
 
   const { data: diario } = useQuery({
