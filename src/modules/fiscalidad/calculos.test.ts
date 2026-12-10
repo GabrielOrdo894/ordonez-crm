@@ -17,6 +17,8 @@ import {
   calcularIRPersonal,
   calcularIRGerante,
   remuneracionNetaParaCoste,
+  importeAcompteIS,
+  resolverConfigFiscal,
   type ConfigFn, deficitArrastrable, imputacionMaximaDeficit, capitauxPropresInferioresMitadCapital } from './calculos';
 
 // Config que siempre devuelve el valor por defecto — para probar la fórmula con las tasas reales.
@@ -414,7 +416,9 @@ describe('generarEcheances', () => {
     expect(echeances.filter((e) => e.tipo === 'ASAMBLEA')).toHaveLength(1);
     expect(echeances.filter((e) => e.tipo === 'COTISATIONS_TNS')).toHaveLength(1);
     expect(echeances.filter((e) => e.tipo === 'DECLARACION_IR_GERANT')).toHaveLength(1);
-    expect(echeances).toHaveLength(23);
+    // Desde 2027, los 12 pagos provisionales mensuales de la URSSAF (prélèvement el día 5).
+    expect(echeances.filter((e) => e.tipo === 'COTISATIONS_PROVISIONALES')).toHaveLength(12);
+    expect(echeances).toHaveLength(35);
   });
 
   it('el CA3 de diciembre vence en enero del año siguiente', () => {
@@ -495,5 +499,100 @@ describe('remuneracionNetaParaCoste', () => {
   it('sin margen no hay rémunération', () => {
     expect(remuneracionNetaParaCoste(0, cfgPorDefecto)).toBe(0);
     expect(remuneracionNetaParaCoste(-500, cfgPorDefecto)).toBe(0);
+  });
+});
+
+describe('generarEcheances — importes estimados (2026-12-10)', () => {
+  it('sin datos, ningún importe inventado: todos null', () => {
+    expect(generarEcheances(2027, cfgPorDefecto).every((e) => e.importe_estimado === null)).toBe(true);
+  });
+
+  it('CA3 con la TVA neta del mes; un mes con crédito sale a 0, no negativo', () => {
+    const echeances = generarEcheances(2026, cfgPorDefecto, { tvaPorMes: { '2026-09': 1217.58, '2026-10': -250 } });
+    expect(echeances.find((e) => e.titulo === 'CA3 — TVA de Septiembre 2026')?.importe_estimado).toBe(1217.58);
+    expect(echeances.find((e) => e.titulo === 'CA3 — TVA de Octubre 2026')?.importe_estimado).toBe(0);
+    expect(echeances.find((e) => e.titulo === 'CA3 — TVA de Noviembre 2026')?.importe_estimado).toBeNull();
+  });
+
+  it('2027: acomptes con el IS de 2026 (6 meses) llevado a 12; marzo 0 y junio el 50 %; solde = IS − acomptes', () => {
+    // IS 2026 de 3.000 € en 6 meses = 6.000 €/año (> 3.000 €): acompte normal 1.500 €.
+    const echeances = generarEcheances(2027, cfgPorDefecto, { isReferencia: 3000, mesesReferencia: 6, isEjercicio: 7000 });
+    const acomptes = echeances.filter((e) => e.tipo === 'ACOMPTE_IS').map((e) => e.importe_estimado);
+    expect(acomptes).toEqual([0, 3000, 1500, 1500]);
+    expect(echeances.find((e) => e.tipo === 'SOLDE_IS')?.importe_estimado).toBe(1000);
+  });
+
+  it('IS de referencia de 3.000 € o menos (a 12 meses): sin acomptes, el solde es todo el IS', () => {
+    const echeances = generarEcheances(2028, cfgPorDefecto, { isReferencia: 2900, mesesReferencia: 12, isEjercicio: 4000 });
+    expect(echeances.filter((e) => e.tipo === 'ACOMPTE_IS').every((e) => e.importe_estimado === 0)).toBe(true);
+    expect(echeances.find((e) => e.tipo === 'SOLDE_IS')?.importe_estimado).toBe(4000);
+  });
+
+  it('2026: solde = IS del ejercicio (no hay acomptes); sin IS de referencia en 2027 no se estima el solde', () => {
+    expect(generarEcheances(2026, cfgPorDefecto, { isEjercicio: 812.5 }).find((e) => e.tipo === 'SOLDE_IS')?.importe_estimado).toBe(812.5);
+    expect(generarEcheances(2027, cfgPorDefecto, { isEjercicio: 5000 }).find((e) => e.tipo === 'SOLDE_IS')?.importe_estimado).toBeNull();
+  });
+
+  it('CFE solo con dato configurado (cfe_importe)', () => {
+    const conCfe: ConfigFn = (clave, d) => (clave === 'cfe_importe' ? 420 : d);
+    expect(generarEcheances(2027, conCfe).find((e) => e.tipo === 'CFE')?.importe_estimado).toBe(420);
+    expect(generarEcheances(2027, cfgPorDefecto).find((e) => e.tipo === 'CFE')?.importe_estimado).toBeNull();
+  });
+
+  it('provisionales URSSAF: mensuales el día 5 por defecto, o trimestrales 5/2, 5/5, 5/8, 5/11; nunca en 2026', () => {
+    const mensuales = generarEcheances(2027, cfgPorDefecto, { cotisacionesAnuales: 12000 }).filter((e) => e.tipo === 'COTISATIONS_PROVISIONALES');
+    expect(mensuales[0].fecha_limite).toBe('2027-01-05');
+    expect(mensuales.every((e) => e.importe_estimado === 1000)).toBe(true);
+    const trimestral: ConfigFn = (clave, d) => (clave === 'tns_provisional_periodicidad' ? 3 : d);
+    const trimestrales = generarEcheances(2027, trimestral, { cotisacionesAnuales: 12000 }).filter((e) => e.tipo === 'COTISATIONS_PROVISIONALES');
+    expect(trimestrales.map((e) => e.fecha_limite)).toEqual(['2027-02-05', '2027-05-05', '2027-08-05', '2027-11-05']);
+    expect(trimestrales.every((e) => e.importe_estimado === 3000)).toBe(true);
+    expect(generarEcheances(2026, cfgPorDefecto).some((e) => e.tipo === 'COTISATIONS_PROVISIONALES')).toBe(false);
+  });
+
+  it('nunca dos échéances con el mismo tipo y fecha (restricción única de la tabla)', () => {
+    for (const anio of [2026, 2027, 2028]) {
+      const claves = generarEcheances(anio, cfgPorDefecto).map((e) => `${e.tipo}|${e.fecha_limite}`);
+      expect(new Set(claves).size).toBe(claves.length);
+    }
+  });
+});
+
+describe('importeAcompteIS', () => {
+  it('25 % del IS anualizado; nada si no pasa de 3.000 €', () => {
+    expect(importeAcompteIS(8000, 12, 2028, 9)).toBe(2000);
+    expect(importeAcompteIS(3000, 12, 2028, 9)).toBe(0);
+    expect(importeAcompteIS(-500, 12, 2028, 9)).toBe(0);
+  });
+});
+
+describe('resolverConfigFiscal (fiscal_config por año)', () => {
+  const filas = [
+    { clave: 'pass', valor: 48060, anio: 2026 },
+    { clave: 'pass', valor: 49000, anio: 2027 },
+    { clave: 'is_taux_reduit', valor: 0.15, anio: 2026 },
+    { clave: 'tva_deadline_dia', valor: 19, anio: null },
+  ];
+
+  it('usa la fila del año pedido y, si esa clave no la tiene, la del último año anterior', () => {
+    const { config, anioSinBaremos } = resolverConfigFiscal(filas, 2027);
+    expect(config('pass', 0)).toBe(49000);
+    expect(config('is_taux_reduit', 0)).toBe(0.15);
+    expect(config('tva_deadline_dia', 21)).toBe(19);
+    expect(config('clave_inexistente', 7)).toBe(7);
+    expect(anioSinBaremos).toBeNull();
+  });
+
+  it('un año posterior al último cargado avisa (anioSinBaremos) y calcula con el último', () => {
+    const r = resolverConfigFiscal(filas, 2028);
+    expect(r.anioSinBaremos).toBe(2028);
+    expect(r.anioBaremos).toBe(2027);
+    expect(r.config('pass', 0)).toBe(49000);
+  });
+
+  it('un año anterior al primero no avisa y usa el primero', () => {
+    const r = resolverConfigFiscal(filas, 2025);
+    expect(r.anioSinBaremos).toBeNull();
+    expect(r.config('pass', 0)).toBe(48060);
   });
 });

@@ -16,16 +16,32 @@ export function useEcheances() {
     },
   });
 
+  // Idempotente (2026-12-10): la restricción única (tipo, fecha_limite) hace que generar dos veces el
+  // mismo año —a mano y a la vez la generación automática, o desde dos pestañas— no duplique nada.
   const generar = useMutation({
-    mutationFn: async (nuevas: NuevaEcheance[]) => {
-      const { error } = await supabase.from('echeances_fiscales').insert(nuevas);
+    mutationFn: async ({ nuevas }: { nuevas: NuevaEcheance[]; silencioso?: boolean }) => {
+      const { error } = await supabase
+        .from('echeances_fiscales')
+        .upsert(nuevas, { onConflict: 'tipo,fecha_limite', ignoreDuplicates: true });
       if (error) throw error;
     },
-    onSuccess: () => {
+    onSuccess: (_, { silencioso }) => {
       queryClient.invalidateQueries({ queryKey: ['echeances_fiscales'] });
-      toast.success('Calendario fiscal generado');
+      if (!silencioso) toast.success('Calendario fiscal generado');
     },
-    onError: (error) => toast.error(error.message),
+    onError: (error) => toast.error(`No se pudo generar el calendario fiscal: ${error.message}`),
+  });
+
+  // Refresca importe_estimado de las échéances pendientes (lo lee también el email de avisos-fiscales).
+  const actualizarImportes = useMutation({
+    mutationFn: async (cambios: { id: string; importe_estimado: number }[]) => {
+      for (const c of cambios) {
+        const { error } = await supabase.from('echeances_fiscales').update({ importe_estimado: c.importe_estimado }).eq('id', c.id);
+        if (error) throw error;
+      }
+    },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['echeances_fiscales'] }),
+    onError: (error) => toast.error(`No se pudieron actualizar los importes estimados: ${error.message}`),
   });
 
   const marcarCompletada = useMutation({
@@ -43,8 +59,10 @@ export function useEcheances() {
   return {
     echeances: data ?? [],
     cargando: isLoading,
-    generar: generar.mutate,
+    generar: (nuevas: NuevaEcheance[], silencioso = false) => generar.mutate({ nuevas, silencioso }),
     generando: generar.isPending,
+    actualizarImportes: actualizarImportes.mutate,
+    actualizando: actualizarImportes.isPending,
     marcarCompletada: marcarCompletada.mutate,
   };
 }

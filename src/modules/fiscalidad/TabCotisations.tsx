@@ -50,7 +50,7 @@ export function TabCotisations({ anio, onAnioChange }: { anio: number; onAnioCha
   }, [gerantConfig]);
 
   const tns = calcularTNS(remuneracion, config);
-  const pass = config('pass_2026', 48060);
+  const pass = config('pass', 48060);
 
   const handleDecision = async () => {
     setGenerandoDecision(true);
@@ -303,16 +303,16 @@ export function TabCotisations({ anio, onAnioChange }: { anio: number; onAnioCha
           },
           {
             q: '¿Por qué la assiette es menor que la rémunération? Ejemplo con números',
-            a: 'Desde la reforma de la assiette sociale de los independientes (LFSS 2024, aplicada a los revenus desde 2025), las cotisations TNS se calculan sobre una "assiette única": se parte del revenu BRUTO — la rémunération más las propias cotisations obligatorias — y se le resta un abattement del 26 %, acotado entre el 1,76 % y el 130 % del PASS. Como las cotisations forman parte de su propia base, pesan más de lo que parecería: con una rémunération de 20.000 €/año y un tipo global del 45 %, las cotisations salen en torno a 9.985 € (assiette ≈ 22.189 €); con 40.000 €/año, unos 19.970 € (assiette ≈ 44.378 €). Son estimaciones con el tipo global configurado: el importe exacto lo fija la URSSAF (conviene contrastarlo con su simulador).',
+            a: 'Desde la reforma de la assiette sociale de los independientes (LFSS 2024, aplicada a los revenus desde 2025), las cotisations TNS se calculan sobre una "assiette única": se parte del revenu BRUTO — la rémunération más las propias cotisations obligatorias — y se le resta un abattement del 26 %, acotado entre el 1,76 % y el 130 % del PASS. Como las cotisations forman parte de su propia base, pesan más de lo que parecería: con una rémunération neta de 20.000 €/año, las cotisations salen en torno a 8.440 € (assiette ≈ 21.050 €); con 40.000 €/año, unos 18.870 € (assiette ≈ 43.570 €). Son estimaciones con el baremo URSSAF de 2026 línea a línea (el de la pregunta «¿Cómo se calculan las cotisations?»): el importe exacto lo fija la URSSAF (conviene contrastarlo con su simulador).',
 
           },
           {
             q: '¿Qué es el PASS y por qué importa aquí?',
-            a: `El PASS (Plafond Annuel de la Sécurité Sociale) es una cifra de referencia que fija el Estado francés cada año y que se usa como tope o base de cálculo en muchas prestaciones y cotizaciones sociales. Aquí se usa solo para saber a partir de qué rémunération deja de aplicarse el abatimiento del 26%: el 130% del PASS configurado (${fmt(pass)}) son ${fmt(pass * 1.3)}. El valor usado (configurable en fiscal_config, clave pass_2026) es el PASS 2026 oficial (decreto Journal Officiel 23/12/2025).`,
+            a: `El PASS (Plafond Annuel de la Sécurité Sociale) es una cifra de referencia que fija el Estado francés cada año y que se usa como tope o base de cálculo en muchas prestaciones y cotizaciones sociales. Aquí se usa solo para saber a partir de qué rémunération deja de aplicarse el abatimiento del 26%: el 130% del PASS configurado (${fmt(pass)}) son ${fmt(pass * 1.3)}. El valor usado (configurable en fiscal_config, clave pass, una fila por año) es el PASS 2026 oficial (decreto Journal Officiel 23/12/2025).`,
           },
           {
             q: '¿Por qué hay cotisations aunque no me pague nada (rémunération = 0)?',
-            a: 'La Sécurité Sociale des Indépendants exige unas cotisations mínimas (sobre todo retraite de base e invalidité-décès) incluso con rémunération de 0 €, para garantizar al gérant una cobertura social mínima (que le cuenten trimestres de jubilación, por ejemplo) aunque no se pague ningún salario ese año. En la práctica suelen ser unos pocos cientos de euros al año, no los miles que verías con una rémunération alta — este simulador simplificado no calcula ese mínimo exacto, solo avisa de que existe.',
+            a: 'La Sécurité Sociale des Indépendants exige unas cotisations mínimas (sobre todo retraite de base e invalidité-décès) incluso con rémunération de 0 €, para garantizar al gérant una cobertura social mínima (que le cuenten trimestres de jubilación, por ejemplo) aunque no se pague ningún salario ese año. Para un artisan o commerçant son del orden de 1.250-1.300 € al año (retraite de base unos 967 €, indemnités journalières unos 96 €, invalidité-décès unos 72 € y la formation professionnelle), prorrateados el primer ejercicio — cifras de la tabla de la URSSAF de 2026, a contrastar en urssaf.fr. Con rémunération 0 este simulador muestra 0 €: no calcula ese mínimo, solo avisa de que existe.',
           },
           {
             q: '¿Cómo se calculan las cotisations? ¿Qué tipo sale?',

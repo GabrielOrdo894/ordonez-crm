@@ -39,9 +39,10 @@ export function useDeficitAnterior(anio: number) {
 // 2026-08-11/15 por separado en cada sitio) no pueda volver a divergir entre pestañas.
 export function useEjercicioFiscal(anio: number = new Date().getFullYear()) {
   const ejercicio = limitesEjercicio(anio);
-  const { config, fuente } = useFiscalConfig();
-  const { gerantConfig } = useGerantConfig();
-  const { ingresosHT, beneficioBruto, remuneracionRegistrada, cotisacionesRegistradas } = useResultadoEjercicio(ejercicio.inicio, ejercicio.fin);
+  // Baremos del propio ejercicio (fiscal_config por año, 2026-12-10).
+  const { config, fuente } = useFiscalConfig(anio);
+  const { gerantConfig, cargando: cargandoGerant } = useGerantConfig();
+  const { ingresosHT, beneficioBruto, remuneracionRegistrada, cotisacionesRegistradas, cargando: cargandoResultado } = useResultadoEjercicio(ejercicio.inicio, ejercicio.fin);
 
   const mesesTranscurridos = useMemo(() => mesesTranscurridosEjercicio(ejercicio), [ejercicio]);
 
@@ -93,5 +94,6 @@ export function useEjercicioFiscal(anio: number = new Date().getFullYear()) {
     is,
     resultadoNeto,
     reservaLegal,
+    cargando: cargandoGerant || cargandoResultado,
   };
 }

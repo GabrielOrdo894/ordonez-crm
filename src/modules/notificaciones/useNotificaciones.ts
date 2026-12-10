@@ -365,7 +365,7 @@ export function useNotificaciones() {
           ? 'tva'
           : a.tipo === 'tramo_cerca' || a.tipo === 'tramo_superado'
             ? 'is'
-            : a.tipo === 'echeance_urgente'
+            : a.tipo === 'echeance_urgente' || a.tipo === 'decennale'
               ? 'calendario'
               : 'dashboard';
       lista.push({
@@ -376,7 +376,7 @@ export function useNotificaciones() {
         buenasPracticas: a.buenasPracticas,
         to: `/fiscalidad/${tabFiscal}`,
         urgente:
-          a.tipo === 'tva_urgente' || a.tipo === 'tramo_superado' || a.tipo === 'echeance_urgente',
+          a.tipo === 'tva_urgente' || a.tipo === 'tramo_superado' || a.tipo === 'echeance_urgente' || a.tipo === 'decennale',
       });
     }
 

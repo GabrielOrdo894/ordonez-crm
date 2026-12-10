@@ -4,6 +4,8 @@ export type FiscalConfig = {
   valor: number;
   descripcion: string | null;
   fuente: string | null;
+  // Año del baremo (PASS, tramos, tipos); null en las claves de calendario, que valen para todos.
+  anio: number | null;
   vigente_desde: string;
   updated_at: string;
 };
@@ -19,19 +21,23 @@ export type EcheanceFiscal = {
     | 'DEPOT_COMPTES'
     | 'ASAMBLEA'
     | 'COTISATIONS_TNS'
+    | 'COTISATIONS_PROVISIONALES'
     | 'DECLARACION_IR_GERANT'
     | 'OTRO';
   titulo: string;
   fecha_limite: string;
   organismo: string | null;
   url_oficial: string | null;
+  // Siempre una estimación (CA3 desde el libro o lo declarado, acomptes y solde de IS, CFE, cotisations).
   importe_estimado: number | null;
   completada: boolean;
   completada_at: string | null;
   notas: string | null;
+  // Cuándo salió el email de aviso de avisos-fiscales (una sola vez por échéance).
+  aviso_enviado_en: string | null;
 };
 
-export type NuevaEcheance = Omit<EcheanceFiscal, 'id' | 'completada' | 'completada_at'>;
+export type NuevaEcheance = Omit<EcheanceFiscal, 'id' | 'completada' | 'completada_at' | 'aviso_enviado_en'>;
 
 export type GerantConfig = {
   id: number;
