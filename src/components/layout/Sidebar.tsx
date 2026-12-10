@@ -109,6 +109,7 @@ const CONTABILIDAD_SECTION: NavSection = {
     { to: '/contabilidad/diario', label: 'Libro diario (Francia)', icon: NotebookPen },
     { to: '/contabilidad/mayor', label: 'Libro mayor (Francia)', icon: Rows3 },
     { to: '/contabilidad/operaciones', label: 'Operaciones diversas (Francia)', icon: Scale },
+    { to: '/contabilidad/cierre-mensual', label: 'Cierre mensual (Francia)', icon: CalendarClock },
   ],
 };
 const FISCALIDAD_SECTION: NavSection = {

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { parseOfx } from './ofx';
+import { parseOfx, parseSaldoOfx } from './ofx';
 
 const OFX_1X = `OFXHEADER:100
 DATA:OFXSGML
@@ -73,5 +73,19 @@ describe('parseOfx', () => {
 
   it('texto sin ningún STMTTRN devuelve lista vacía', () => {
     expect(parseOfx('sin movimientos aquí')).toEqual([]);
+  });
+});
+
+describe('parseSaldoOfx', () => {
+  it('lee el LEDGERBAL (SGML sin cerrar y XML)', () => {
+    expect(parseSaldoOfx('<LEDGERBAL>\n<BALAMT>12345,67\n<DTASOF>20261130\n</LEDGERBAL>')).toEqual({ fecha: '2026-11-30', saldo: 12345.67 });
+    expect(parseSaldoOfx('<LEDGERBAL><BALAMT>-10.5</BALAMT><DTASOF>20261201120000</DTASOF></LEDGERBAL>')).toEqual({
+      fecha: '2026-12-01',
+      saldo: -10.5,
+    });
+  });
+
+  it('sin LEDGERBAL devuelve null', () => {
+    expect(parseSaldoOfx('<STMTTRN></STMTTRN>')).toBeNull();
   });
 });

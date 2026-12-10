@@ -1193,3 +1193,39 @@
   ordonezrenov.com y política de privacidad) y se pasó a «En producción», sin verificar: al conectar sale el aviso
   «app no verificada» (Configuración avanzada → Ir a…), límite de 100 usuarios. Los tokens emitidos en modo prueba
   siguen caducando: hay que reconectar una vez Calendar, Gmail y Search Console desde el CRM.
+
+## 2026-12-10 — Contabilidad: apertura del ejercicio, liquidación de TVA, arqueo, cierre mensual, gran libro, validador FEC y pago atómico
+
+- **Asientos de apertura (à-nouveaux, pendiente L10 de la auditoría fiscal 2026-10-09)**: `src/lib/aperturaEjercicio.ts`
+  (con tests) y paso 4 «Abrir el ejercicio siguiente» en Fiscalidad → Cierre de ejercicio. Saldos de las cuentas de
+  balance (clases 1 a 5) al 31/12, fechados el 01/01 siguiente; el resultado del ejercicio va a 120/129 si las cuentas
+  no están aprobadas y a 110/119 si ya lo están; el de ejercicios anteriores, a 110/119 (como el Libro mayor). Exige el
+  ejercicio cerrado (bloqueo hasta su 31/12) y que el libro cuadre. Se guardan en **tabla propia `asientos_apertura`**
+  (inalterable, unique por ejercicio y cuenta = idempotente), no en `asientos_contables`: todo el CRM acumula el libro
+  desde el origen y los contaría dos veces. Solo los usa el FEC: van los primeros, diario `AN`, escritura `AN00001`.
+  Mejor generarla después de aprobar las cuentas: si se genera antes, el resultado queda en 120/129 en el FEC y la OD de
+  la reserva legal (110 → 106) no lo mueve de ahí.
+- **Liquidación de TVA al declarar la CA3** (`src/lib/liquidacionTva.ts`, con tests): «Marcar como declarada» abre la
+  propuesta de asiento y el usuario elige registrar y declarar, declarar sin asiento o cancelar. Mismo criterio que la
+  liquidación manual de septiembre (reproducida en el test): 44571/4452/44562/44566/445661/445662 por su saldo exacto
+  del libro en el mes (sin las liquidaciones anteriores), 44551 (línea 28) y 44567 (líneas 22 y 27) con la CA3 en euros
+  enteros, diferencia a 658/758, fecha de hoy, concepto «Liquidation TVA <mois> <année> (CA3)». No se propone si ya hay
+  una liquidación viva de ese mes. Aviso si la diferencia pasa de 2 €.
+- **Arqueo del banco y cierre mensual**: tabla `saldos_banco` (saldo del extracto por fecha y origen `ofx`/`manual`). Al
+  importar un OFX se guarda su `LEDGERBAL` (`parseSaldoOfx`). Página `/contabilidad/cierre-mensual`: por mes, saldo del
+  extracto frente a la 512 del libro a la misma fecha, y la lista de comprobación (banco sin pendientes, gastos
+  pendientes completados, CA3 declarada, periodo bloqueado) con enlace a cada pantalla. Solo escribe el saldo manual.
+- **Gran libro**: en el Libro mayor, al pulsar una cuenta se abre su detalle (página completa): report à nouveau,
+  movimientos con diario y nº de escritura (los mismos del FEC, `numerarEscrituras`), saldo acumulado y totales.
+  Exportación del gran libro completo en PDF y CSV (`src/lib/granLibro.ts`, `generarPdfGranLibro.ts`).
+- **Validador del FEC** (`validarFec` en `fec.ts`, con tests) y botón «Comprobar FEC» en Libro diario: 18 columnas,
+  tabulador, fechas AAAAMMJJ, importes con coma, campos obligatorios, EcritureNum continuo por diario, una fecha y un
+  diario por escritura, escrituras cuadradas, fechas dentro del ejercicio. No sustituye a **Test Compta Demat** de la
+  DGFiP, que hay que pasar con el fichero exportado.
+- **Pago + asiento atómicos**: función `registrar_pago_factura` (SECURITY INVOKER: RLS, bloqueo e inalterabilidad
+  siguen aplicando). `registrarPagoFactura` ya no inserta el pago y luego el asiento (con anulación si fallaba). La
+  emisión de facturas **no** se ha pasado a RPC: el número lo pone un trigger en el INSERT y va en el concepto del
+  asiento, y las facturas se crean desde la UI de facturas y desde `acompte-automatico`; queda para otra ronda.
+- Migraciones (sin aplicar): `20261210180000_asientos_apertura`, `20261210180100_saldos_banco`,
+  `20261210180200_registrar_pago_factura_atomico`. Hay que aplicarlas **antes** de publicar el frontend: el export FEC
+  lee `asientos_apertura` y el registro de pagos llama a la función nueva.

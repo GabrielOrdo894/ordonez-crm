@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
-import { FileDown, Search } from 'lucide-react';
+import { FileDown, Search, ShieldCheck } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 import { Table } from '../../components/ui/Table';
 import { KpiRow } from '../../components/ui/Kpi';
@@ -11,7 +11,8 @@ import { BotonExportar } from '../../components/ui/BotonExportar';
 import { InfoTooltip } from '../../components/ui/InfoTooltip';
 import { etiquetaCuenta } from '../../lib/asientosContables';
 import { fechaVisitaCorta } from '../../lib/fechas';
-import { codificarLatin9, construirFec, nombreFicheroFec } from '../../lib/fec';
+import { aperturaComoAsientosFec, codificarLatin9, construirFec, nombreFicheroFec, validarFec, type ProblemaFec } from '../../lib/fec';
+import { aperturaExistente } from '../../lib/aperturaEjercicio';
 import { cargarEntidad } from '../../lib/pdfEmpresa';
 import { useToast } from '../../hooks/useToast';
 import { limitesEjercicio } from '../fiscalidad/calculos';
@@ -26,26 +27,46 @@ export default function LibroDiarioPage() {
   const [busqueda, setBusqueda] = useState('');
   const [anioFec, setAnioFec] = useState(new Date().getFullYear());
   const [generandoFec, setGenerandoFec] = useState(false);
+  // null = sin comprobar; [] = comprobado sin problemas.
+  const [problemasFec, setProblemasFec] = useState<ProblemaFec[] | null>(null);
   const sinClasificar = useGastosSinClasificar();
 
   const { data: asientos, isLoading } = useAsientosContables();
+
+  // FEC del ejercicio elegido: primero los asientos de apertura (diario AN) si ya se abrió.
+  const generarContenidoFec = async () => {
+    const [facturas, gastos, apertura] = await Promise.all([
+      supabase.from('facturas').select('id, numero'),
+      supabase.from('gastos').select('id, num_factura_proveedor'),
+      aperturaExistente(anioFec),
+    ]);
+    if (facturas.error) throw facturas.error;
+    if (gastos.error) throw gastos.error;
+    const referencias = new Map<string, string>();
+    for (const f of facturas.data ?? []) if (f.numero) referencias.set(f.id, f.numero);
+    for (const g of gastos.data ?? []) if (g.num_factura_proveedor) referencias.set(g.id, g.num_factura_proveedor);
+    const ejercicio = limitesEjercicio(anioFec);
+    return { ejercicio, contenido: construirFec([...aperturaComoAsientosFec(apertura), ...(asientos ?? [])], ejercicio, referencias) };
+  };
+
+  const comprobarFec = async () => {
+    setGenerandoFec(true);
+    try {
+      const { ejercicio, contenido } = await generarContenidoFec();
+      setProblemasFec(validarFec(contenido, ejercicio));
+    } catch (error) {
+      toast.error((error as Error).message);
+    } finally {
+      setGenerandoFec(false);
+    }
+  };
 
   const exportarFec = async () => {
     setGenerandoFec(true);
     try {
       const { entidad } = await cargarEntidad('Francia');
       if (!entidad.siren) throw new Error('Falta el SIREN de la empresa en Configuración (datos de Francia).');
-      const [facturas, gastos] = await Promise.all([
-        supabase.from('facturas').select('id, numero'),
-        supabase.from('gastos').select('id, num_factura_proveedor'),
-      ]);
-      if (facturas.error) throw facturas.error;
-      if (gastos.error) throw gastos.error;
-      const referencias = new Map<string, string>();
-      for (const f of facturas.data ?? []) if (f.numero) referencias.set(f.id, f.numero);
-      for (const g of gastos.data ?? []) if (g.num_factura_proveedor) referencias.set(g.id, g.num_factura_proveedor);
-      const ejercicio = limitesEjercicio(anioFec);
-      const contenido = construirFec(asientos ?? [], ejercicio, referencias);
+      const { ejercicio, contenido } = await generarContenidoFec();
       const blob = new Blob([codificarLatin9(contenido)], { type: 'text/plain;charset=iso-8859-15' });
       const url = URL.createObjectURL(blob);
       const enlace = document.createElement('a');
@@ -192,9 +213,18 @@ export default function LibroDiarioPage() {
             label: `Ejercicio ${a}`,
           }))}
           value={String(anioFec)}
-          onChange={(e) => setAnioFec(Number(e.target.value))}
+          onChange={(e) => {
+            setAnioFec(Number(e.target.value));
+            setProblemasFec(null);
+          }}
           className="w-36"
         />
+        <Button size="sm" variant="secondary" onClick={comprobarFec} disabled={generandoFec || isLoading}>
+          <span className="flex items-center gap-1.5">
+            <ShieldCheck size={14} />
+            Comprobar FEC
+          </span>
+        </Button>
         <Button size="sm" variant="secondary" onClick={exportarFec} disabled={generandoFec || isLoading}>
           <span className="flex items-center gap-1.5">
             <FileDown size={14} />
@@ -213,6 +243,35 @@ export default function LibroDiarioPage() {
           ]}
         />
       </div>
+
+      {problemasFec && (
+        <div
+          className={`text-sm rounded-sm px-3 py-2 mb-4 border ${
+            problemasFec.length === 0 ? 'bg-brand-light border-gray-200 text-brand' : 'bg-amber-50 border-amber-200 text-amber-800'
+          }`}
+        >
+          <p className="font-medium">
+            {problemasFec.length === 0
+              ? `FEC ${anioFec}: sin problemas en las comprobaciones del formato (18 columnas, tabulador, fechas AAAAMMJJ, numeración continua por diario, escrituras cuadradas, campos obligatorios).`
+              : `FEC ${anioFec}: ${problemasFec.length} problema(s).`}
+          </p>
+          {problemasFec.length > 0 && (
+            <ul className="list-disc pl-5 mt-1 text-xs">
+              {problemasFec.slice(0, 30).map((p, i) => (
+                <li key={i}>
+                  {p.linea != null ? `Línea ${p.linea}: ` : ''}
+                  {p.mensaje}
+                </li>
+              ))}
+              {problemasFec.length > 30 && <li>… y {problemasFec.length - 30} más.</li>}
+            </ul>
+          )}
+          <p className="text-xs mt-1 opacity-80">
+            Comprobación previa del CRM. La validación oficial es la del programa Test Compta Demat de la DGFiP: hay que
+            pasarla con el fichero exportado antes de entregarlo.
+          </p>
+        </div>
+      )}
 
       <KpiRow items={kpis} />
 

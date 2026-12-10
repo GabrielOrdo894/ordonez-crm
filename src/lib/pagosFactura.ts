@@ -1,5 +1,10 @@
 import { supabase } from './supabase';
-import { rectificarAsientos, registrarAsientoFacturaEmision, registrarAsientoFacturaCobro } from './asientosContables';
+import {
+  construirAsientosFacturaCobro,
+  rectificarAsientos,
+  registrarAsientoFacturaEmision,
+  registrarAsientoFacturaCobro,
+} from './asientosContables';
 import { hoyLocalIso } from './fechas';
 import { totalConIvaFactura, estadoCobroDePagos } from '../modules/finanzas/facturas/types';
 import type { Factura, PagoFactura } from '../modules/finanzas/facturas/types';
@@ -63,9 +68,8 @@ export async function pendienteDeFactura(factura: Pick<Factura, 'id' | 'lineas'>
 }
 
 // Registra un pago (o el reembolso de una rectificativa: importe positivo que se guarda en
-// negativo) con su asiento. Si el asiento falla, el pago se anula y se lanza el error: nunca queda
-// un cobro sin asiento (así se perdió el de AC-2026-0021). Lo accesorio (notas, embudo) es cosa de
-// quien llama, después de esto.
+// negativo) con su asiento, en una sola transacción: nunca queda un cobro sin asiento (así se perdió
+// el de AC-2026-0021). Lo accesorio (notas, embudo) es cosa de quien llama, después de esto.
 export async function registrarPagoFactura(
   factura: FacturaContable & Pick<Factura, 'lineas'>,
   datos: { fecha: string; importe: number; creadoPor: string },
@@ -81,29 +85,18 @@ export async function registrarPagoFactura(
     );
   }
   const monto = factura.tipo === 'rectificativa' ? -datos.importe : datos.importe;
-  const { data: pago, error } = await supabase
-    .from('pagos_factura')
-    .insert({ factura_id: factura.id, fecha: datos.fecha, monto, creado_por: datos.creadoPor })
-    .select()
-    .single();
-  if (error) throw error;
-
-  if (vaAlLibro(factura)) {
-    try {
-      await registrarAsientoFacturaCobro(factura, monto, datos.fecha, pago.id);
-    } catch (errorAsiento) {
-      const { error: errorAnular } = await supabase
-        .from('pagos_factura')
-        .update({ anulado_en: new Date().toISOString(), anulado_por: 'Sistema (fallo del asiento contable)' })
-        .eq('id', pago.id);
-      if (errorAnular) {
-        throw new Error(
-          `El pago se guardó pero su asiento contable falló y no se pudo anular: ${(errorAnular as Error).message}. Revisa la factura ${factura.numero}.`,
-        );
-      }
-      throw new Error(`No se ha registrado el pago: falló el asiento contable (${(errorAsiento as Error).message}).`);
-    }
-  }
+  // Pago y asiento en la misma transacción (función registrar_pago_factura, 2026-12-10): o se guardan
+  // los dos o ninguno. El asiento se calcula aquí y la base de datos le pone el id del pago nuevo.
+  const asientos = vaAlLibro(factura) ? construirAsientosFacturaCobro(factura, monto, datos.fecha) : [];
+  const { data, error } = await supabase.rpc('registrar_pago_factura', {
+    p_factura_id: factura.id,
+    p_fecha: datos.fecha,
+    p_monto: monto,
+    p_creado_por: datos.creadoPor,
+    p_asientos: asientos,
+  });
+  if (error) throw new Error(`No se ha registrado el pago: ${error.message}`);
+  const pago = data as PagoFactura;
   const { estado_cobro } = await recalcularCobroFactura(factura.id);
   return { pago: { ...pago, monto: Number(pago.monto) } as PagoFactura, estado_cobro };
 }

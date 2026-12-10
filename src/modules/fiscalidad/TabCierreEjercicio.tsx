@@ -13,6 +13,7 @@ import { generarPdfLiasseFiscale } from '../../lib/generarPdfLiasseFiscale';
 import { registrarDecision } from '../../lib/registroDecisiones';
 import { registrarOperacionDiversa } from '../../lib/asientosContables';
 import { hoyLocalIso } from '../../lib/fechas';
+import { abrirEjercicioSiguiente, aperturaExistente } from '../../lib/aperturaEjercicio';
 import { useConfirmar } from '../../hooks/useConfirm';
 import { useLiasse } from './useLiasse';
 import { useEcheances } from './useEcheances';
@@ -46,6 +47,67 @@ function Paso({
       </div>
       {children}
     </div>
+  );
+}
+
+// Paso 4: asientos de apertura (à-nouveaux) del ejercicio siguiente para su FEC (auditoría L10).
+function PasoAbrirEjercicio({ anio }: { anio: number }) {
+  const toast = useToast();
+  const confirmar = useConfirmar();
+  const queryClient = useQueryClient();
+  const [abriendo, setAbriendo] = useState(false);
+  const { data: apertura } = useQuery({
+    queryKey: ['asientos_apertura', anio + 1],
+    queryFn: () => aperturaExistente(anio + 1),
+  });
+  const hecho = (apertura?.length ?? 0) > 0;
+
+  const abrir = async () => {
+    const ok = await confirmar({
+      titulo: `Abrir el ejercicio ${anio + 1}`,
+      mensaje:
+        `Se registran los asientos de apertura (diario AN, 01/01/${anio + 1}) con los saldos de balance al 31/12/${anio}. ` +
+        'No se pueden modificar después. Si las cuentas ya están aprobadas, el resultado va al report à nouveau ' +
+        '(110/119); si no, a 120/129. ¿Continuar?',
+      textoConfirmar: 'Abrir ejercicio',
+    });
+    if (!ok) return;
+    setAbriendo(true);
+    try {
+      const { creado, lineas } = await abrirEjercicioSiguiente(anio);
+      toast.success(creado ? `Ejercicio ${anio + 1} abierto: ${lineas.length} cuentas con saldo.` : `El ejercicio ${anio + 1} ya estaba abierto.`);
+      queryClient.invalidateQueries({ queryKey: ['asientos_apertura'] });
+    } catch (err) {
+      toast.error(mensajeError(err, 'No se pudo abrir el ejercicio'));
+    } finally {
+      setAbriendo(false);
+    }
+  };
+
+  return (
+    <Paso
+      numero={4}
+      titulo="Abrir el ejercicio siguiente"
+      hecho={hecho}
+      info={
+        <>
+          Genera los asientos de apertura (à-nouveaux) del {anio + 1} con los saldos de las cuentas de balance al cierre
+          de {anio}. El FEC de {anio + 1} los incluye en primer lugar. Requiere el ejercicio cerrado; mejor después de
+          aprobar las cuentas (paso 1), para que el resultado quede ya en report à nouveau.
+        </>
+      }
+    >
+      {hecho ? (
+        <p className="text-xs text-brand font-medium">
+          Ejercicio {anio + 1} abierto: {apertura!.length} cuentas, total{' '}
+          {fmt(apertura!.reduce((s, l) => s + l.debe, 0))}.
+        </p>
+      ) : (
+        <Button onClick={abrir} disabled={abriendo || !apertura}>
+          {abriendo ? 'Abriendo...' : `Abrir el ejercicio ${anio + 1}`}
+        </Button>
+      )}
+    </Paso>
   );
 }
 
@@ -285,6 +347,8 @@ export function TabCierreEjercicio() {
               </label>
             )}
           </Paso>
+
+          <PasoAbrirEjercicio anio={anio} />
 
           {pasoAprobacionHecho && pasoLiasseHecho && pasoDepositoHecho && (
             <div className="bg-brand-light border border-gray-200 rounded-sm px-3 py-2 text-sm text-brand flex items-center gap-2">
