@@ -1263,3 +1263,35 @@
 - Migraciones (sin aplicar): `20261210180000_asientos_apertura`, `20261210180100_saldos_banco`,
   `20261210180200_registrar_pago_factura_atomico`. Hay que aplicarlas **antes** de publicar el frontend: el export FEC
   lee `asientos_apertura` y el registro de pagos llama a la función nueva.
+
+## 2026-12-10 — Finanzas: firma cancelada, PDF congelado, borradores de Gmail, previsión y más
+
+Aprobado por Gabriel. Migraciones `20261210120000_facturas_pdf_congelado`, `20261210120100_recordatorios_pago_manuales`
+y `20261210120200_proveedores_papelera` (sin aplicar al escribir esto).
+
+- **Firma cancelada al rechazar, papelera o caducar**: `_shared/documenso.ts` (`cancelarFirmaPendiente`) es la única
+  lógica de cancelación; la usan `documenso-crear-envelope` (nueva acción `cancelar`, que llama el CRM desde
+  `cancelarFirmasPendientes` en `src/lib/documenso.ts`) y `automatizaciones-crm` al caducar. Deja
+  `documenso_estado = 'CANCELADO'` y quita el enlace. Si falla, aviso y el cambio de estado sigue.
+- **PDF de factura congelado** (`src/lib/pdfFacturaCongelado.ts`, bucket privado `facturas-emitidas`,
+  `facturas.pdf_congelado_path`): se guarda al emitir desde el formulario y, en las ya emitidas, la primera vez que se
+  abre (con los datos de ese momento, incluido el estado de cobro impreso). No se regeneraron en masa. Una vez
+  guardado, el trigger `proteger_factura_emitida` no deja cambiar la ruta. El ZIP no congela.
+- **«Preparar email»** en la ficha de presupuesto y factura: Edge Function `preparar-email-documento` crea un
+  BORRADOR en Gmail (nunca envía) con `<numero>.pdf`, texto en el idioma del documento, enlace de firma como anchor
+  text, firma de Gabriel con su WhatsApp y aviso de cambio de cuenta si el cliente solo pagó antes del 2026-09-25.
+  Registra evento, nota en la ficha y `presupuesto_enviado` (una vez, fuente `email_directo`). El scope de Gmail
+  añade `gmail.compose`: **hay que reconectar Gmail**.
+- **Previsión de cobros a 90 días**: pestaña en Facturas (`previsionCobros.ts` + `PrevisionCobrosTab.tsx`), por
+  semanas, con «Atrasado» aparte; saldo real con `pagos_factura` no anulados y rectificativas; plazos con
+  `fecha_prevista` aún sin factura de presupuestos aceptados.
+- **Recordatorio manual registrado**: fila en `recordatorios_pago` con `origen = 'manual'` (sin `paso`) + evento de la
+  factura; también desde la ficha. `recordatorio-pago-automatico` no envía ni programa ese mismo día (hora de Francia)
+  y solo cuenta los automáticos para sus pasos.
+- **Rectificativa parcial** (`rectificativaParcial.ts`): se eligen líneas y cantidad o importe sin IVA; lo ya
+  rectificado por rectificativas previas se descuenta y no se puede pasar de lo pendiente. Numeración R/RE sigue en
+  la BD.
+- **Proveedores a la papelera** (`eliminado_en`): todas las lecturas de `['proveedores']` filtran; aviso de gastos
+  vinculados también en el borrado masivo; pestaña nueva en `/papelera`. TVA intracomunitaria FR calculada desde el
+  SIREN al elegir la empresa (`tvaIntracomDesdeSiren`), editable.
+- **Facturas**: filtro por tipo (final, normal, anticipo, rectificativa) y búsqueda también por dirección.

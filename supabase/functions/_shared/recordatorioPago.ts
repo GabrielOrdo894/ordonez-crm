@@ -24,6 +24,23 @@ export function pasoAProgramar(
   return toca > maxExistente ? toca : 0;
 }
 
+/** Día (YYYY-MM-DD) en hora de Francia de un instante ISO. */
+export function diaParis(iso: string): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris' }).format(new Date(iso));
+}
+
+/** true si ese mismo día (hora de Francia) ya se mandó un recordatorio manual desde el CRM
+ * (2026-12-10): ese día no sale ni se programa el automático, para no duplicar. */
+export function huboRecordatorioManualElDia(
+  registros: { origen?: string | null; estado: string; enviado_en?: string | null }[],
+  ahoraIso: string,
+): boolean {
+  const hoy = diaParis(ahoraIso);
+  return registros.some(
+    (r) => r.origen === 'manual' && r.estado === 'enviado' && !!r.enviado_en && diaParis(r.enviado_en) === hoy,
+  );
+}
+
 /** Total con IVA de las líneas de una factura (las incluidas sin coste no suman). */
 export function totalLineas(
   lineas: { total_con_iva?: number | null; es_incluido?: boolean | null }[] | null,

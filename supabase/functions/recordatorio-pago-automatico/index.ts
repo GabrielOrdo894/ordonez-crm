@@ -12,7 +12,7 @@ import { createClient, type SupabaseClient } from 'jsr:@supabase/supabase-js@2';
 import { SMTPClient } from 'https://deno.land/x/denomailer/mod.ts';
 import { esLlamadaAutorizada } from '../_shared/autorizacion.ts';
 import { codificarCabeceraMime, limpiarHtmlCorreo } from '../_shared/correo.ts';
-import { construirRecordatorio, pasoAProgramar, totalLineas } from '../_shared/recordatorioPago.ts';
+import { construirRecordatorio, huboRecordatorioManualElDia, pasoAProgramar, totalLineas } from '../_shared/recordatorioPago.ts';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': 'https://ordonezrenov.com',
@@ -113,14 +113,33 @@ function diasEntre(desde: string, hasta: string): number {
   );
 }
 
+// Recordatorios manuales registrados desde el CRM (2026-12-10) de unas facturas: el día que hubo uno,
+// el automático no sale ni se programa (se queda para la pasada siguiente).
+async function manualesDe(supabase: SupabaseClient, facturaIds: string[]) {
+  if (facturaIds.length === 0) return [];
+  const { data, error } = await supabase
+    .from('recordatorios_pago')
+    .select('factura_id, origen, estado, enviado_en')
+    .eq('origen', 'manual')
+    .in('factura_id', facturaIds);
+  if (error) throw error;
+  return (data ?? []) as { factura_id: string; origen: string; estado: string; enviado_en: string | null }[];
+}
+
 async function enviarProgramados(supabase: SupabaseClient) {
   const limite = new Date(Date.now() - HORAS_MARGEN * 3600 * 1000).toISOString();
   const { data, error } = await supabase
     .from('recordatorios_pago')
     .select(`id, paso, factura_id, facturas(${SELECT_FACTURA})`)
     .eq('estado', 'programado')
+    .eq('origen', 'automatico')
     .lte('programado_en', limite);
   if (error) throw error;
+  const manuales = await manualesDe(
+    supabase,
+    (data ?? []).map((r: { factura_id: string }) => r.factura_id),
+  );
+  const ahora = new Date().toISOString();
 
   const { data: empresa, error: errorEmpresa } = await supabase
     .from('empresa_config')
@@ -166,6 +185,8 @@ async function enviarProgramados(supabase: SupabaseClient) {
       await cancelar('factura ya cobrada');
       continue;
     }
+    // Hoy ya se le recordó a mano: sigue programado y sale en la pasada de mañana.
+    if (huboRecordatorioManualElDia(manuales.filter((m) => m.factura_id === f.id), ahora)) continue;
     const fr = f.idioma === 'Français';
     const entidad = (f.pais === 'Francia' ? datos.fr : datos.es) ?? {};
     const { asunto, html } = construirRecordatorio({
@@ -229,7 +250,7 @@ async function programarNuevos(supabase: SupabaseClient) {
 
   const { data: previos, error: errorPrevios } = await supabase
     .from('recordatorios_pago')
-    .select('factura_id, paso, estado')
+    .select('factura_id, paso, estado, origen, enviado_en')
     .in(
       'factura_id',
       facturas.map((f) => f.id),
@@ -239,7 +260,9 @@ async function programarNuevos(supabase: SupabaseClient) {
   let programados = 0;
   for (const f of facturas) {
     if (!EMAIL_VALIDO.test((f.cliente_email ?? '').trim())) continue;
-    const existentes = (previos ?? []).filter((p) => p.factura_id === f.id);
+    const deLaFactura = (previos ?? []).filter((p) => p.factura_id === f.id);
+    if (huboRecordatorioManualElDia(deLaFactura, new Date().toISOString())) continue;
+    const existentes = deLaFactura.filter((p) => p.origen !== 'manual');
     const paso = pasoAProgramar(diasEntre(f.fecha_vence!, hoy), existentes);
     if (paso === 0) continue;
     const pendiente = await pendienteDe(supabase, f);

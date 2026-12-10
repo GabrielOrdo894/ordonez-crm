@@ -110,6 +110,7 @@ export function ConciliarMovimientoModal({ movimiento, onClose, onAbrirFormulari
       const { data, error } = await supabase
         .from('proveedores')
         .select('*')
+        .is('eliminado_en', null)
         .order('razon_social', { ascending: true });
       if (error) throw error;
       return data as Proveedor[];

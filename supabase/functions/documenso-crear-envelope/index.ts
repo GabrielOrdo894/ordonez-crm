@@ -4,15 +4,12 @@
 // desde src/lib/documenso.ts.
 import { createClient } from 'jsr:@supabase/supabase-js@2';
 import { esLlamadaAutorizada } from '../_shared/autorizacion.ts';
+import { cancelarEnvelope, cancelarFirmaPendiente, llamarDocumenso } from '../_shared/documenso.ts';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': 'https://ordonezrenov.com',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
 };
-
-// Autoalojado desde 2026-09-14 (antes app.documenso.com de pago, límite de 5 firmas/mes agotado) —
-// ver docs/tecnico/documenso.md.
-const DOCUMENSO_API = 'https://firma.ordonezrenov.com/api/v2';
 
 function jsonResponse(body: Record<string, unknown>, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
@@ -23,18 +20,6 @@ function base64ABytes(base64: string): Uint8Array {
   const bytes = new Uint8Array(binario.length);
   for (let i = 0; i < binario.length; i++) bytes[i] = binario.charCodeAt(i);
   return bytes;
-}
-
-async function llamarDocumenso(path: string, apiKey: string, init: RequestInit) {
-  const res = await fetch(`${DOCUMENSO_API}${path}`, {
-    ...init,
-    headers: { Authorization: apiKey, ...(init.headers ?? {}) },
-  });
-  const data = await res.json().catch(() => null);
-  if (!res.ok) {
-    throw new Error(data?.message ?? data?.error ?? `Documenso devolvió ${res.status} en ${path}`);
-  }
-  return data;
 }
 
 type Recipient = { email?: string; token?: string; signingUrl?: string };
@@ -55,15 +40,24 @@ Deno.serve(async (req: Request) => {
     const apiKey = Deno.env.get('DOCUMENSO_API_KEY');
     if (!apiKey) return jsonResponse({ error: 'Falta el secreto DOCUMENSO_API_KEY en la Edge Function' }, 500);
 
-    const { presupuestoId, numero, clienteNombre, clienteEmail, pdfBase64, campoFirma, regenerar } = await req.json();
+    const cuerpo = await req.json();
+    const supabase = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
+
+    // Cancelar el enlace pendiente (2026-12-10): al rechazar un presupuesto o mandarlo a la papelera.
+    // Si falla, el CRM avisa pero el cambio de estado ya está hecho.
+    if (cuerpo?.accion === 'cancelar') {
+      if (!cuerpo.presupuestoId) return jsonResponse({ error: 'Falta presupuestoId' }, 400);
+      const resultado = await cancelarFirmaPendiente(supabase, cuerpo.presupuestoId, cuerpo.motivo || 'Presupuesto cancelado en el CRM');
+      return jsonResponse(resultado, resultado.error && !resultado.cancelado ? 502 : 200);
+    }
+
+    const { presupuestoId, numero, clienteNombre, clienteEmail, pdfBase64, campoFirma, regenerar } = cuerpo;
     if (!presupuestoId || !clienteEmail || !pdfBase64) {
       return jsonResponse({ error: 'Faltan datos: presupuestoId, clienteEmail o pdfBase64' }, 400);
     }
     if (!campoFirma || typeof campoFirma.pagina !== 'number') {
       return jsonResponse({ error: 'Falta la posición del recuadro de firma (campoFirma) del PDF' }, 400);
     }
-
-    const supabase = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
 
     // Idempotencia: si el guardado del envelope falló la vez anterior DESPUÉS de que Documenso ya
     // lo creara y distribuyera, el frontend permitía reintentar y se creaba un SEGUNDO envelope —
@@ -72,7 +66,7 @@ Deno.serve(async (req: Request) => {
     // se reutiliza el existente en vez de crear otro.
     const { data: existente, error: errorExistente } = await supabase
       .from('presupuestos')
-      .select('documenso_envelope_id, documenso_signing_url, firmado')
+      .select('documenso_envelope_id, documenso_signing_url, documenso_estado, firmado')
       .eq('id', presupuestoId)
       .maybeSingle();
     if (errorExistente) return jsonResponse({ error: errorExistente.message }, 500);
@@ -81,7 +75,9 @@ Deno.serve(async (req: Request) => {
     if (!regenerar && existente?.documenso_envelope_id && existente?.documenso_signing_url) {
       return jsonResponse({ signingUrl: existente.documenso_signing_url, envelopeId: existente.documenso_envelope_id });
     }
-    const envelopeAnterior: string | null = existente?.documenso_envelope_id ?? null;
+    // Un envelope ya cancelado (presupuesto rechazado o en la papelera) no se vuelve a cancelar.
+    const envelopeAnterior: string | null =
+      existente?.documenso_estado === 'CANCELADO' ? null : (existente?.documenso_envelope_id ?? null);
 
     const pdfBytes = base64ABytes(pdfBase64);
 
@@ -156,11 +152,7 @@ Deno.serve(async (req: Request) => {
     let avisoCancelacion: string | null = null;
     if (envelopeAnterior && envelopeAnterior !== envelopeId) {
       try {
-        await llamarDocumenso('/envelope/cancel', apiKey, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ envelopeId: envelopeAnterior, reason: 'Sustituido por una versión actualizada del presupuesto' }),
-        });
+        await cancelarEnvelope(envelopeAnterior, apiKey, 'Sustituido por una versión actualizada del presupuesto');
       } catch (errorCancelar) {
         avisoCancelacion = `No se pudo cancelar el enlace anterior en Documenso: ${errorCancelar instanceof Error ? errorCancelar.message : String(errorCancelar)}`;
         console.error(avisoCancelacion);

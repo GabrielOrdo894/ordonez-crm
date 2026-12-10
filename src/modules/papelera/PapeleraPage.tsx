@@ -13,9 +13,10 @@ import { AccionesFila, type AccionRapida } from '../../components/ui/AccionesFil
 import type { Visita } from '../visitas/types';
 import type { Presupuesto } from '../finanzas/presupuestos/types';
 import type { Factura } from '../finanzas/facturas/types';
+import type { Proveedor } from '../finanzas/proveedores/types';
 import { recontabilizarFactura } from '../../lib/pagosFactura';
 
-type Tabla = 'visitas' | 'presupuestos' | 'facturas';
+type Tabla = 'visitas' | 'presupuestos' | 'facturas' | 'proveedores';
 
 // Mismo patrón que ClientePrivacidadTab.tsx (purga RGPD) — el bucket 'galeria' es público, así que
 // la URL guardada en cada foto es la URL pública completa, no un path de Storage.
@@ -229,18 +230,21 @@ function TablaPresupuestos() {
       if (errorFunnel) throw errorFunnel;
     },
     async (id) => {
-      // Purgar un presupuesto con una firma Documenso enviada y aún sin completar no la cancela —
-      // no existe ninguna función de cancelación de envelope en este proyecto. Si el cliente firma
-      // después, el webhook ya no encuentra el presupuesto y la firma se pierde en silencio (bug
-      // real corregido 2026-08-18) — este aviso es la mitigación posible sin construir cancelación
-      // real en Documenso.
+      // Desde 2026-12-10 mandar un presupuesto a la papelera cancela su enlace de firma
+      // (documenso_estado = 'CANCELADO'). Este aviso queda para los que entraron antes o cuya
+      // cancelación falló: si el cliente firma después de purgarlo, la firma se pierde en silencio.
       const { data: p, error } = await supabase
         .from('presupuestos')
         .select('documenso_envelope_id, documenso_estado, firmado')
         .eq('id', id)
         .maybeSingle();
       if (error) throw error;
-      if (p?.documenso_envelope_id && !p.firmado && p.documenso_estado !== 'COMPLETED') {
+      if (
+        p?.documenso_envelope_id &&
+        !p.firmado &&
+        p.documenso_estado !== 'COMPLETED' &&
+        p.documenso_estado !== 'CANCELADO'
+      ) {
         return ' Este presupuesto tiene una firma electrónica enviada y todavía pendiente en Documenso — purgarlo no la cancela; si el cliente firma después, esa firma se perderá sin ningún aviso.';
       }
       return '';
@@ -337,6 +341,55 @@ function TablaFacturas() {
   );
 }
 
+// Proveedores (2026-12-10): al purgar, sus gastos se quedan sin proveedor (FK ON DELETE SET NULL);
+// se avisa antes con cuántos son.
+function TablaProveedores() {
+  const { data, isLoading, handleRestaurar, handleEliminarDefinitivo } = useSeccionPapelera<Proveedor>(
+    'proveedores',
+    async () => {},
+    async (id) => {
+      const { count, error } = await supabase
+        .from('gastos')
+        .select('id', { count: 'exact', head: true })
+        .eq('proveedor_id', id);
+      if (error) throw error;
+      return count
+        ? ` Tiene ${count} gasto(s) vinculado(s): no se borran, pero se quedarán sin proveedor.`
+        : '';
+    },
+  );
+
+  return (
+    <Table<Proveedor>
+      loading={isLoading}
+      data={data}
+      emptyMessage="No hay proveedores en la papelera"
+      columns={[
+        { key: 'razon_social', label: 'Razón social', render: (p) => p.razon_social ?? '—' },
+        { key: 'identificador', label: 'CIF / SIRET', render: (p) => p.identificador ?? '—' },
+        { key: 'eliminado_por', label: 'Eliminado por', render: (p) => p.eliminado_por ?? '—' },
+        { key: 'eliminado_en', label: 'Eliminado el', render: (p) => fechaHora(p.eliminado_en) },
+        {
+          key: 'acciones',
+          label: '',
+          sortable: false,
+          render: (p) => (
+            <AccionesFila
+              rapidas={
+                [
+                  { icon: RotateCcw, label: 'Restaurar', tono: 'brand', onClick: () => handleRestaurar(p) },
+                  { icon: Trash2, label: 'Eliminar definitivamente', tono: 'peligro', onClick: () => handleEliminarDefinitivo(p.id) },
+                ] as AccionRapida[]
+              }
+              menu={[]}
+            />
+          ),
+        },
+      ]}
+    />
+  );
+}
+
 export default function PapeleraPage() {
   const [tab, setTab] = useState<Tabla>('visitas');
 
@@ -345,7 +398,7 @@ export default function PapeleraPage() {
       <div>
         <h1 className="text-lg font-semibold text-gray-900">Papelera</h1>
         <p className="text-sm text-gray-600">
-          Visitas, presupuestos y facturas eliminados. Puedes restaurarlos o borrarlos para siempre.
+          Visitas, presupuestos, facturas y proveedores eliminados. Puedes restaurarlos o borrarlos para siempre.
         </p>
       </div>
 
@@ -355,6 +408,7 @@ export default function PapeleraPage() {
             { value: 'visitas', label: 'Visitas' },
             { value: 'presupuestos', label: 'Presupuestos' },
             { value: 'facturas', label: 'Facturas' },
+            { value: 'proveedores', label: 'Proveedores' },
           ] as const
         ).map((t) => (
           <button
@@ -373,6 +427,7 @@ export default function PapeleraPage() {
         {tab === 'visitas' && <TablaVisitas />}
         {tab === 'presupuestos' && <TablaPresupuestos />}
         {tab === 'facturas' && <TablaFacturas />}
+        {tab === 'proveedores' && <TablaProveedores />}
       </div>
     </div>
   );

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   construirRecordatorio,
+  huboRecordatorioManualElDia,
   pasoAProgramar,
   pasoQueToca,
   totalLineas,
@@ -66,5 +67,17 @@ describe('construirRecordatorio', () => {
     expect(r.asunto).toContain('Último aviso');
     expect(r.html).toContain('ocho días');
     expect(r.html).toContain('4.400,00 €');
+  });
+});
+
+describe('huboRecordatorioManualElDia', () => {
+  const ahora = '2026-12-10T07:15:00Z'; // 08:15 en Francia
+  it('detecta un manual enviado el mismo día en hora de Francia', () => {
+    expect(huboRecordatorioManualElDia([{ origen: 'manual', estado: 'enviado', enviado_en: '2026-12-09T23:30:00Z' }], ahora)).toBe(true);
+  });
+  it('no cuenta los de otro día ni los automáticos', () => {
+    expect(huboRecordatorioManualElDia([{ origen: 'manual', estado: 'enviado', enviado_en: '2026-12-09T22:30:00Z' }], ahora)).toBe(false);
+    expect(huboRecordatorioManualElDia([{ origen: 'automatico', estado: 'enviado', enviado_en: '2026-12-10T06:00:00Z' }], ahora)).toBe(false);
+    expect(huboRecordatorioManualElDia([], ahora)).toBe(false);
   });
 });
