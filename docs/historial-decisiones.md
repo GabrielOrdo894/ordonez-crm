@@ -1186,3 +1186,10 @@
   una keyword se abre el detalle a la derecha (gráfico con la franja del top 10, páginas que han salido). Funciones
   nuevas `seo_series` (serie diaria, último día y mejor posición por keyword) y `seo_diario` (media diaria ponderada).
   La vuelta del permiso de Search Console (`?purpose=searchconsole`) abre directamente la pestaña Keywords.
+- **App de Google del CRM en producción** (2026-12-10): Calendar, Gmail y Search Console se desconectaban cada semana
+  («Token has been expired or revoked», también el 9-12/10 con Gmail) porque la app OAuth del proyecto de Google Cloud
+  «Reformas Ordonez crm» (305002496005, tercera cuenta de Google del Chrome de Gabriel) estaba en estado «Prueba», y
+  ahí Google caduca los refresh tokens a los 7 días. Se completó la ficha de marca (página principal
+  ordonezrenov.com y política de privacidad) y se pasó a «En producción», sin verificar: al conectar sale el aviso
+  «app no verificada» (Configuración avanzada → Ir a…), límite de 100 usuarios. Los tokens emitidos en modo prueba
+  siguen caducando: hay que reconectar una vez Calendar, Gmail y Search Console desde el CRM.
