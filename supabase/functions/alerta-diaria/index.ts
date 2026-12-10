@@ -9,11 +9,11 @@
 // email diga lo mismo que la campana in-app):
 //   1. Facturas vencidas (estado_cobro = 'Vencida')
 //   2. Presupuestos caducados sin respuesta (Pendiente, fecha_validez < hoy)
-//   3. Solicitudes nuevas sin revisar (estado = 'Nueva' y nunca se contestaron, mensaje_enviado_en null)
+//   3. Solicitudes nuevas sin revisar (estado = 'Nueva')
 //   4. Gastos de kilometraje pendientes de revisar (estado_gasto = 'pendiente')
-//   5. Respuestas de cliente a solicitudes sin revisar (estado = 'Nueva' pero mensaje_enviado_en
-//      no-null — ya se había contestado y el cliente respondió otra vez en el mismo hilo; antes
-//      salía mezclado con la categoría 3 como "solicitud nueva", corregido 2026-08-19).
+//   5. Respuestas de cliente a solicitudes sin revisar (Enviada/Aceptada con
+//      ultima_respuesta_revisada = false y la visita sin cerrar — mismo criterio que
+//      tieneRespuestaSinRevisar de src/modules/solicitudes/types.ts, corregido 2026-12-10).
 //   6. Visitas Realizadas sin ningún presupuesto enviado (ni borrador) — ya existía en la campana
 //      in-app desde 2026-08-20 pero nunca se añadió aquí (2026-08-30).
 //   7. Integraciones caídas (2026-10-27, petición de Gabriel): Gmail, Google Calendar, Google Maps y
@@ -49,7 +49,15 @@ const REMITENTE_ENVIO = Deno.env.get('SMTP_USER') ?? REMITENTE_BASE;
 
 type FacturaVencida = { numero: string | null; cliente_nombre: string | null; fecha_vence: string | null };
 type PresupuestoPendiente = { numero: string | null; cliente_nombre: string | null; fecha_validez: string };
-type SolicitudNueva = { nombre: string | null; email: string | null; created_at: string | null; mensaje_enviado_en: string | null };
+type SolicitudAbierta = {
+  nombre: string | null;
+  email: string | null;
+  created_at: string | null;
+  estado: string;
+  ultima_respuesta_revisada: boolean | null;
+  ultima_respuesta_cliente_fecha: string | null;
+  visita: { estado: string } | null;
+};
 type GastoPendiente = { descripcion: string | null; fecha: string | null; importe_base: number | null };
 type VisitaRealizada = {
   id: string;
@@ -286,7 +294,10 @@ Deno.serve(async (req: Request) => {
         .eq('estado', 'Pendiente')
         .not('fecha_validez', 'is', null)
         .is('eliminado_en', null),
-      supabase.from('solicitudes').select('nombre, email, created_at, mensaje_enviado_en').eq('estado', 'Nueva'),
+      supabase
+        .from('solicitudes')
+        .select('nombre, email, created_at, estado, ultima_respuesta_revisada, ultima_respuesta_cliente_fecha, visita:visitas!solicitudes_visita_id_fkey(estado)')
+        .in('estado', ['Nueva', 'Enviada', 'Aceptada']),
       supabase.from('gastos').select('descripcion, fecha, importe_base').eq('estado_gasto', 'pendiente'),
       supabase.from('visitas').select('id, nombre, apellidos, fecha_visita, email, telefono').eq('estado', 'Realizada').is('eliminado_en', null),
       supabase.from('presupuestos').select('visita_id, estado').is('eliminado_en', null).not('visita_id', 'is', null),
@@ -321,14 +332,16 @@ Deno.serve(async (req: Request) => {
     const facturasVencidas = (facturasRes.data ?? []) as FacturaVencida[];
     const presupuestosPendientes = (presupuestosRes.data ?? []) as PresupuestoPendiente[];
     const presupuestosCaducados = presupuestosPendientes.filter((p) => p.fecha_validez < hoy);
-    // estado='Nueva' cubre dos casos: solicitud nunca contestada (`mensaje_enviado_en` null, de
-    // verdad nueva) y solicitud ya contestada que `revisar-gmail` volvió a poner en "Nueva"
-    // porque el cliente respondió en el mismo hilo (`mensaje_enviado_en` no-null) — esa segunda
-    // es una respuesta pendiente, no un lead nuevo (mismo criterio que useNotificaciones.ts,
-    // bug real corregido 2026-08-19: antes ambas salían como "solicitud nueva sin revisar").
-    const todasLasSolicitudesNueva = (solicitudesRes.data ?? []) as SolicitudNueva[];
-    const solicitudesNuevas = todasLasSolicitudesNueva.filter((s) => !s.mensaje_enviado_en);
-    const solicitudesConRespuesta = todasLasSolicitudesNueva.filter((s) => s.mensaje_enviado_en);
+    // Desde el 26/08 revisar-gmail ya NO devuelve a "Nueva" una solicitud contestada cuando el
+    // cliente responde: deja `ultima_respuesta_revisada = false` (ver tieneRespuestaSinRevisar en
+    // src/modules/solicitudes/types.ts). Antes aquí se buscaba 'Nueva' con mensaje_enviado_en, un
+    // caso que ya no se produce, así que las respuestas nunca salían en el email (2026-12-10).
+    const solicitudesAbiertas = (solicitudesRes.data ?? []) as unknown as SolicitudAbierta[];
+    const solicitudesNuevas = solicitudesAbiertas.filter((s) => s.estado === 'Nueva');
+    const solicitudesConRespuesta = solicitudesAbiertas.filter((s) => {
+      const visitaCerrada = s.visita?.estado === 'Realizada' || s.visita?.estado === 'Cancelada';
+      return s.ultima_respuesta_revisada === false && (s.estado === 'Enviada' || s.estado === 'Aceptada') && !visitaCerrada;
+    });
     const gastosPendientes = (gastosRes.data ?? []) as GastoPendiente[];
 
     // Mismo criterio que "Presupuesto pendiente de enviar" en src/modules/notificaciones/useNotificaciones.ts:
@@ -404,7 +417,9 @@ Deno.serve(async (req: Request) => {
         'Respuestas de cliente a solicitudes sin revisar',
         solicitudesConRespuesta.map((s) => ({
           titulo: s.nombre || s.email || 'Sin nombre',
-          detalle: s.created_at ? new Date(s.created_at).toLocaleDateString('es', { day: '2-digit', month: 'short', year: '2-digit' }) : '—',
+          detalle: s.ultima_respuesta_cliente_fecha
+            ? `Respondió el ${new Date(s.ultima_respuesta_cliente_fecha).toLocaleDateString('es', { day: '2-digit', month: 'short', year: '2-digit' })}`
+            : s.created_at ? new Date(s.created_at).toLocaleDateString('es', { day: '2-digit', month: 'short', year: '2-digit' }) : '—',
         })),
       ),
       seccionHtml(

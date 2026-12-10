@@ -1193,3 +1193,37 @@
   ordonezrenov.com y política de privacidad) y se pasó a «En producción», sin verificar: al conectar sale el aviso
   «app no verificada» (Configuración avanzada → Ir a…), límite de 100 usuarios. Los tokens emitidos en modo prueba
   siguen caducando: hay que reconectar una vez Calendar, Gmail y Search Console desde el CRM.
+
+## 2026-12-10 — Solicitudes: bandeja «Hoy», seguimiento de presupuestos, embudo completo y duplicados
+
+- `alerta-diaria`: las «respuestas de cliente sin revisar» buscaban `estado = 'Nueva'` con `mensaje_enviado_en`, un caso
+  que no existe desde el 26/08 (revisar-gmail ya no devuelve a «Nueva»), así que nunca salían en el email. Ahora usan el
+  mismo criterio que `tieneRespuestaSinRevisar` (Enviada/Aceptada, `ultima_respuesta_revisada = false`, visita sin cerrar).
+  Hay que desplegarla.
+- Ficha de solicitud: el botón «Aceptado y enviado» pasa a «Respondida, en espera» (pone `Enviada`, que se ve como «En
+  espera»; nunca aceptaba nada). Mismo flujo y mismo evento `solicitud_respondida`.
+- Campana: el aviso «Gmail sin revisar» salta a las 24 h sin revisión correcta (antes 36 h); el de error ya existía.
+- Pestañas nuevas en `/solicitudes` (y en el Sidebar, con Asistente web y Webs filiales; títulos en Topbar):
+  - **Hoy** (primera; `/solicitudes` redirige aquí, `HoyPanel.tsx`): respuestas sin revisar, WhatsApp/SMS por enviar,
+    visitas realizadas sin presupuesto, presupuestos que caducan en ≤ 7 días (o ya caducados) y solicitudes nuevas; cada
+    fila abre su ficha. Sin consultas propias: usa las de la página (mismas queryKey que Sidebar) y las de Avisos, que
+    se sacaron a `consultasAvisos.ts` (hooks) y `avisos.ts` (cálculo puro, con tests) para que las dos pestañas cuenten igual.
+  - **Seguimiento** (`SeguimientoPanel.tsx`, `seguimiento.ts`): presupuestos Pendiente, no orientativos, sin eliminar y
+    sin cerrar, con fecha de envío (evento `presupuesto_enviado` o, si no hay, fecha de emisión), días y el recordatorio
+    que toca (3 días; a los 7 el segundo aunque se mandara el primero). La fila abre la ficha de seguimiento que ya
+    existía (`SolicitudDetalle` tipo `seguimiento`), que ahora genera el borrador con `generar-mensaje-ia` pasando
+    `recordatorio_dias`. Nada se envía; «Marcar recordatorio como enviado» solo anota `mensaje_seguimiento_enviado_en`.
+    `generar-mensaje-ia` hay que desplegarla (sin desplegar, el borrador sale como un seguimiento genérico).
+- Embudo (`EmbudoSolicitudes.tsx`, `embudo.ts`, con tests): añade firmado, obra finalizada y factura cobrada solo si hay
+  alguno en el período, días de media entre cada etapa y la anterior (cliente = solicitud; los eventos de presupuesto se
+  asignan por el vínculo) y una tabla de conversión por canal (web, asistente, email directo, webs filiales,
+  WhatsApp/llamada/SMS, a mano). Sigue sin contar orientativos. `ETAPAS_FUNNEL_SOLICITUD` (Dashboard) no se ha tocado.
+- Duplicados en la ficha (`DuplicadosAviso.tsx`, `duplicados.ts`): otra solicitud, visita o presupuesto con el mismo
+  teléfono (9 dígitos) o email, con enlace y «Unir». Unir una solicitud trae su visita/presupuesto si esta no los tiene,
+  la marca Eliminada con nota y borra su rastro en el embudo (igual que Eliminar); unir una visita o un presupuesto lo
+  vincula y pasa la solicitud a Aceptada. Los eventos se registran como en el resto del módulo (`visita_agendada` solo
+  con fecha).
+- Plantillas de respuesta en la ficha (`PlantillasRespuesta.tsx`, `textosPlantillas.ts`): fuera de zona y sin hueco, ES/FR,
+  solo para copiar. Se abre sola cuando `solicitud-web` dejó su marca en el comentario («Fuera de zona…» o «El hueco
+  elegido ya estaba ocupado…»); si se cambian esos textos allí, hay que cambiarlos aquí.
+- Sin migraciones.

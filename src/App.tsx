@@ -178,7 +178,7 @@ export default function App() {
           <Route element={<AppLayout />}>
             <Route path="/" element={<InicioSegunDispositivo />} />
             <Route path="/visitas" element={<VisitasPage />} />
-            <Route path="/solicitudes" element={<Navigate to="/solicitudes/entrantes" replace />} />
+            <Route path="/solicitudes" element={<Navigate to="/solicitudes/hoy" replace />} />
             <Route path="/solicitudes/:tab" element={<SolicitudesPage />} />
             <Route path="/calendario" element={<CalendarioPage />} />
             <Route path="/visitas/:id" element={<VisitaDetallePage />} />

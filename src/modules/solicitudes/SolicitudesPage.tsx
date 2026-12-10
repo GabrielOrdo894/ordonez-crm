@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { RefreshCw } from 'lucide-react';
@@ -6,13 +6,7 @@ import { supabase } from '../../lib/supabase';
 import { marcarMensajesPendientesEnviados } from './pendientesEnvio';
 import { sincronizarTipoSolicitud } from '../../lib/sincronizarTipoSolicitud';
 import { formatearTelefonoVisual } from '../clientes/types';
-import {
-  registrarEventoFunnel,
-  contarUnicosEnFunnel,
-  ETAPAS_FUNNEL_SOLICITUD,
-  ETIQUETA_ETAPA_FUNNEL,
-  type EtapaFunnel,
-} from '../../lib/funnelTracking';
+import { registrarEventoFunnel } from '../../lib/funnelTracking';
 import { useToast } from '../../hooks/useToast';
 import { useConfirmar } from '../../hooks/useConfirm';
 import { useSeleccionMultiple } from '../../hooks/useSeleccionMultiple';
@@ -29,6 +23,9 @@ import { EntradaManualPanel } from './EntradaManualPanel';
 import { AvisosPanel } from './AvisosPanel';
 import { AsistenteWebPanel } from './AsistenteWebPanel';
 import { WebsFilialesPanel } from './WebsFilialesPanel';
+import { HoyPanel } from './HoyPanel';
+import { SeguimientoPanel } from './SeguimientoPanel';
+import { EmbudoSolicitudes } from './EmbudoSolicitudes';
 import {
   ESTADOS_SOLICITUD,
   ETIQUETA_ESTADO_SOLICITUD,
@@ -41,10 +38,12 @@ import {
   tieneRespuestaSinRevisar,
 } from './types';
 
-type Pestana = 'entrantes' | 'pendientes' | 'avisos' | 'manual' | 'asistente' | 'webs';
+type Pestana = 'hoy' | 'entrantes' | 'seguimiento' | 'pendientes' | 'avisos' | 'manual' | 'asistente' | 'webs';
 
 const PESTANAS: { value: Pestana; label: string }[] = [
+  { value: 'hoy', label: 'Hoy' },
   { value: 'entrantes', label: 'Solicitud de presupuesto' },
+  { value: 'seguimiento', label: 'Seguimiento' },
   { value: 'pendientes', label: 'Pendientes de enviar' },
   { value: 'avisos', label: 'Avisos' },
   { value: 'manual', label: 'Entrada manual' },
@@ -87,7 +86,8 @@ const FILTRO_TIPO_SOLICITUD_LABEL: Record<(typeof FILTRO_TIPO_SOLICITUD)[number]
 // estado que se ve aquí es SIEMPRE el de la solicitud (Nueva/Enviada/Aceptada/Rechazada/Eliminada),
 // y "Aceptada" depende solo de si hay visita — los presupuestos no entran en esta cuenta. El
 // seguimiento de respuestas a presupuestos sigue existiendo como dato (presupuestos.mensaje_seguimiento_*
-// en Supabase) pero ya no tiene vista propia en esta página.
+// en Supabase) y desde el 2026-12-10 vuelve a tener vista propia: la pestaña «Seguimiento»
+// (SeguimientoPanel.tsx), separada de esta tabla para no volver a mezclar los dos estados.
 type FilaUnificada = { id: string; solicitud: Solicitud };
 
 function idsPorOrigen(seleccion: Set<string | number>, origen: 'sol'): string[] {
@@ -103,8 +103,8 @@ export default function SolicitudesPage() {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const { tab } = useParams<{ tab: string }>();
-  const pestana: Pestana = PESTANAS.some((p) => p.value === tab) ? (tab as Pestana) : 'entrantes';
-  const [viendo, setViendo] = useState<{ tipo: 'solicitud' | 'seguimiento'; id: string } | null>(null);
+  const pestana: Pestana = PESTANAS.some((p) => p.value === tab) ? (tab as Pestana) : 'hoy';
+  const [viendo, setViendo] = useState<{ tipo: 'solicitud' | 'seguimiento'; id: string; envioIso?: string | null } | null>(null);
   const [viendoPendienteId, setViendoPendienteId] = useState<string | null>(null);
   const [filtroSolicitudes, setFiltroSolicitudes] = useState('Todas');
   const [filtroTipoSolicitud, setFiltroTipoSolicitud] = useState<(typeof FILTRO_TIPO_SOLICITUD)[number]>('Todas');
@@ -179,44 +179,6 @@ export default function SolicitudesPage() {
       })) as MensajeEnvioFila[];
     },
   });
-
-  const desdeEmbudo = useMemo(() => {
-    const d = new Date();
-    d.setDate(d.getDate() - 90);
-    return d.toISOString();
-  }, []);
-
-  const { data: funnelEventos } = useQuery({
-    queryKey: ['funnel_eventos', 'ultimos-90-dias'],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from('funnel_eventos')
-        .select('etapa, solicitud_id, presupuesto_id')
-        .gte('created_at', desdeEmbudo);
-      if (error) throw error;
-      return data as { etapa: EtapaFunnel; solicitud_id: string | null; presupuesto_id: string | null }[];
-    },
-  });
-
-  // Ids de presupuestos orientativos — se excluyen del embudo (no son ingreso real todavía, mismo
-  // criterio que el KPI "Aceptados" de PresupuestosPage.tsx), ver contarUnicosEnFunnel.
-  const { data: presupuestosOrientativoIds } = useQuery({
-    queryKey: ['presupuestos', 'ids-orientativos'],
-    queryFn: async () => {
-      const { data, error } = await supabase.from('presupuestos').select('id').eq('tipo', 'orientativo').is('eliminado_en', null);
-      if (error) throw error;
-      return new Set((data ?? []).map((p) => p.id as string));
-    },
-  });
-
-  const embudo = useMemo(() => {
-    const eventos = funnelEventos ?? [];
-    const total = contarUnicosEnFunnel(eventos, ETAPAS_FUNNEL_SOLICITUD[0]);
-    return ETAPAS_FUNNEL_SOLICITUD.map((etapa) => {
-      const count = contarUnicosEnFunnel(eventos, etapa, presupuestosOrientativoIds);
-      return { etapa, count, pct: total > 0 ? Math.round((count / total) * 100) : 0 };
-    });
-  }, [funnelEventos, presupuestosOrientativoIds]);
 
   // Refresco automático al ENTRAR a esta sección (no solo al recargar la pestaña entera) — antes
   // la revisión de Gmail solo corría una vez por carga de página (AppLayout.tsx, con un ref que
@@ -340,7 +302,16 @@ export default function SolicitudesPage() {
   });
 
   if (viendo) {
-    return <SolicitudDetalle tipo={viendo.tipo} id={viendo.id} onClose={() => setViendo(null)} />;
+    return (
+      <SolicitudDetalle
+        key={viendo.id}
+        tipo={viendo.tipo}
+        id={viendo.id}
+        envioIso={viendo.envioIso}
+        onClose={() => setViendo(null)}
+        onAbrirSolicitud={(id) => setViendo({ tipo: 'solicitud', id })}
+      />
+    );
   }
   if (viendoPendienteId) {
     return <PendienteEnvioDetalle id={viendoPendienteId} onClose={() => setViendoPendienteId(null)} />;
@@ -463,36 +434,18 @@ export default function SolicitudesPage() {
         ]}
       />
 
-      <div className="bg-surface border border-gray-200 rounded-sm p-3 mb-6">
-        {/* El tracking fino (funnel_eventos) arrancó el 11/08/2026 — las solicitudes anteriores a
-            esa fecha no tienen eventos aunque ya estén gestionadas, así que el embudo puede
-            parecer bajo/vacío al principio sin que sea un fallo del tracking. */}
-        <p className="text-xs uppercase tracking-wide text-gray-400 font-semibold mb-2 flex items-center gap-1.5">
-          Embudo de conversión · últimos 90 días
-          <InfoTooltip>Datos desde el 11/08/2026, fecha en la que se activó este seguimiento.</InfoTooltip>
-        </p>
-        {embudo[0].count === 0 ? (
-          <p className="text-sm text-gray-400 py-2">Sin solicitudes registradas en este período</p>
-        ) : (
-          <div className="flex items-stretch gap-2 flex-wrap">
-            {embudo.map((e, i) => (
-              <div key={e.etapa} className="flex items-center gap-2">
-                <div className="min-w-[110px]">
-                  <p className="text-xs text-gray-400">{ETIQUETA_ETAPA_FUNNEL[e.etapa]}</p>
-                  <p className="text-lg font-semibold text-gray-900">
-                    {e.count} <span className="text-xs font-normal text-gray-400">({e.pct}%)</span>
-                  </p>
-                </div>
-                {i < embudo.length - 1 && <span className="text-gray-300">→</span>}
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
+      <EmbudoSolicitudes solicitudes={solicitudes ?? []} />
 
       <div className="flex items-center gap-2 mb-4 flex-wrap">
         {PESTANAS.map((t) => {
-          const contador = t.value === 'entrantes' ? pendientesEntrantes : t.value === 'pendientes' ? totalPendientesEnvio : 0;
+          const contador =
+            t.value === 'hoy'
+              ? pendientesEntrantes + totalPendientesEnvio
+              : t.value === 'entrantes'
+                ? pendientesEntrantes
+                : t.value === 'pendientes'
+                  ? totalPendientesEnvio
+                  : 0;
           return (
             <button
               key={t.value}
@@ -517,6 +470,18 @@ export default function SolicitudesPage() {
           );
         })}
       </div>
+
+      {pestana === 'hoy' && (
+        <HoyPanel
+          solicitudes={solicitudes ?? []}
+          pendientesEnvio={pendientesEnvio ?? []}
+          cargando={cargandoSolicitudes}
+          onAbrirSolicitud={(id) => setViendo({ tipo: 'solicitud', id })}
+          onAbrirPendiente={(id) => setViendoPendienteId(id)}
+        />
+      )}
+
+      {pestana === 'seguimiento' && <SeguimientoPanel onAbrir={(id, envioIso) => setViendo({ tipo: 'seguimiento', id, envioIso })} />}
 
       {pestana === 'entrantes' && (
         <>

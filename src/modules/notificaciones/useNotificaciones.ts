@@ -852,11 +852,11 @@ export function useNotificaciones() {
         urgente: true,
       });
     } else if (estadoGmail?.gmail_ultima_revision_en) {
-      // Sin error anotado pero sin ninguna pasada en 36 h: el cron no está llegando a la función
-      // (p. ej. 401 por el secreto del service role) — también hay que mirarlo.
+      // Sin error anotado pero sin ninguna pasada en 24 h (antes 36 h, bajado el 2026-12-10): el cron
+      // no está llegando a la función (p. ej. 401 por el secreto del service role) — también hay que mirarlo.
       const horasSinRevisar =
         (Date.now() - new Date(estadoGmail.gmail_ultima_revision_en).getTime()) / 3_600_000;
-      if (horasSinRevisar > 36) {
+      if (horasSinRevisar > 24) {
         lista.push({
           id: `gmail-sin-revision-${estadoGmail.gmail_ultima_revision_en.slice(0, 10)}`,
           categoria: 'solicitud',

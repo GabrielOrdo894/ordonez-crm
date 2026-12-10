@@ -10,6 +10,8 @@ import { KpiRow } from '../../components/ui/Kpi';
 import { normalizarNombre, normalizarTelefono } from '../clientes/types';
 import { ETIQUETA_ESTADO_SOLICITUD, type EstadoSolicitud } from './types';
 import { isoLocal } from '../../lib/fechas';
+import { presupuestosPorCaducar, visitasSinPresupuestoEnviado, type SolicitudDescartada, type VisitaRealizada } from './avisos';
+import { usePresupuestosAvisos, useSolicitudesDescartadasContacto, useVisitasRealizadasAvisos } from './consultasAvisos';
 
 // Mismo criterio de umbral que useNotificaciones.ts / alerta-diaria (2026-08-30): un borrador
 // (orientativo o normal) que lleva 2+ días sin marcarse como enviado se considera "olvidado".
@@ -26,16 +28,6 @@ function fecha(f: string | null) {
   return new Date(f).toLocaleDateString('es', { day: '2-digit', month: 'short', year: '2-digit' });
 }
 
-type VisitaRealizada = {
-  id: string;
-  nombre: string;
-  apellidos: string;
-  fecha_visita: string | null;
-  email: string | null;
-  telefono: string | null;
-  idioma: string | null;
-  contacto: string | null;
-};
 type SolicitudContacto = {
   id: string;
   nombre: string | null;
@@ -44,25 +36,7 @@ type SolicitudContacto = {
   visita_id: string | null;
   fuente: string;
 };
-type PresupuestoAviso = {
-  id: string;
-  numero: string | null;
-  cliente_nombre: string | null;
-  estado: string;
-  visita_id: string | null;
-  created_at: string;
-  fecha_validez: string | null;
-};
 type SolicitudOrientativa = { id: string; nombre: string | null; email: string | null; created_at: string; estado: string };
-type SolicitudDescartada = {
-  id: string;
-  nombre: string | null;
-  email: string | null;
-  telefono: string | null;
-  created_at: string;
-  visita_id: string | null;
-  estado: string;
-};
 
 export function AvisosPanel({ onAbrirSolicitud }: { onAbrirSolicitud: (id: string) => void }) {
   const navigate = useNavigate();
@@ -70,18 +44,7 @@ export function AvisosPanel({ onAbrirSolicitud }: { onAbrirSolicitud: (id: strin
   const confirmar = useConfirmar();
   const queryClient = useQueryClient();
 
-  const { data: visitas, isLoading: cargandoVisitas } = useQuery({
-    queryKey: ['visitas', 'realizadas', 'avisos'],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from('visitas')
-        .select('id, nombre, apellidos, fecha_visita, email, telefono, idioma, contacto')
-        .eq('estado', 'Realizada')
-        .is('eliminado_en', null);
-      if (error) throw error;
-      return data as VisitaRealizada[];
-    },
-  });
+  const { data: visitas, isLoading: cargandoVisitas } = useVisitasRealizadasAvisos();
 
   // Solicitudes no concretadas/rechazadas (mismo criterio de cruce por contacto que funnelTracking.ts /
   // pipelineSync.ts) — una visita cuya solicitud de origen se marcó como cerrada (Gabriel decidió no
@@ -94,17 +57,7 @@ export function AvisosPanel({ onAbrirSolicitud }: { onAbrirSolicitud: (id: strin
   // incluye aquí, una visita real que coincide por contacto con una solicitud duplicada/errónea ya
   // eliminada queda invisible como "necesita presupuesto" en este panel, la campana y el email
   // diario, aunque nadie haya decidido de verdad no presupuestarla.
-  const { data: solicitudesDescartadas } = useQuery({
-    queryKey: ['solicitudes', 'descartadas-contacto'],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from('solicitudes')
-        .select('id, nombre, email, telefono, created_at, visita_id, estado')
-        .in('estado', ['No concretada', 'Rechazada']);
-      if (error) throw error;
-      return data as SolicitudDescartada[];
-    },
-  });
+  const { data: solicitudesDescartadas } = useSolicitudesDescartadasContacto();
 
   // Solicitudes aún abiertas — para cerrar desde la tabla de visitas sin presupuesto la solicitud
   // de ese cliente (petición de Gabriel 2026-09-27), sin tener que buscarla en la pestaña Solicitud.
@@ -183,17 +136,7 @@ export function AvisosPanel({ onAbrirSolicitud }: { onAbrirSolicitud: (id: strin
     if (await confirmar(texto)) cerrarVisitaMutation.mutate({ visita, estado });
   };
 
-  const { data: presupuestos, isLoading: cargandoPresupuestos } = useQuery({
-    queryKey: ['presupuestos', 'avisos'],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from('presupuestos')
-        .select('id, numero, cliente_nombre, estado, visita_id, created_at, fecha_validez')
-        .is('eliminado_en', null);
-      if (error) throw error;
-      return data as PresupuestoAviso[];
-    },
-  });
+  const { data: presupuestos, isLoading: cargandoPresupuestos } = usePresupuestosAvisos();
 
   const { data: solicitudes, isLoading: cargandoSolicitudes } = useQuery({
     queryKey: ['solicitudes', 'orientativas-sin-vincular'],
@@ -211,35 +154,7 @@ export function AvisosPanel({ onAbrirSolicitud }: { onAbrirSolicitud: (id: strin
 
   // 1. Visita Realizada sin ningún presupuesto no-Borrador vinculado — mismo criterio que la
   // campanita/alerta-diaria: un borrador ya creado para esa visita no cuenta como "enviado".
-  const visitaIdsConPresupuestoEnviado = new Set(
-    (presupuestos ?? []).filter((p) => p.estado !== 'Borrador' && p.visita_id).map((p) => p.visita_id as string),
-  );
-  const emailsDescartados = new Set(
-    (solicitudesDescartadas ?? []).map((s) => s.email?.trim().toLowerCase()).filter((e): e is string => !!e),
-  );
-  const telefonosDescartados = new Set(
-    (solicitudesDescartadas ?? [])
-      .map((s) => (s.telefono ? normalizarTelefono(s.telefono) : ''))
-      .filter((t) => t.length > 0),
-  );
-  const nombresDescartados = new Set(
-    (solicitudesDescartadas ?? [])
-      .map((s) => (s.nombre ? normalizarNombre(s.nombre) : ''))
-      .filter(
-        (n, _indice, nombres) => n.length > 0 && nombres.filter((otro) => otro === n).length === 1,
-      ),
-  );
-  const visitaIdsDescartadas = new Set(
-    (solicitudesDescartadas ?? []).map((s) => s.visita_id).filter((id): id is string => !!id),
-  );
-  const visitasSinPresupuesto = (visitas ?? []).filter((v) => {
-    if (visitaIdsConPresupuestoEnviado.has(v.id)) return false;
-    if (visitaIdsDescartadas.has(v.id)) return false;
-    if (v.email && emailsDescartados.has(v.email.trim().toLowerCase())) return false;
-    if (v.telefono && telefonosDescartados.has(normalizarTelefono(v.telefono))) return false;
-    if (nombresDescartados.has(normalizarNombre(`${v.nombre} ${v.apellidos}`))) return false;
-    return true;
-  });
+  const visitasSinPresupuesto = visitasSinPresupuestoEnviado(visitas ?? [], presupuestos ?? [], solicitudesDescartadas ?? []);
 
   // 2. Presupuesto en Borrador (cualquier tipo) sin marcar como enviado, 2+ días desde su creación.
   const limiteBorrador = isoHaceDias(LIMITE_DIAS_BORRADOR);
@@ -260,9 +175,7 @@ export function AvisosPanel({ onAbrirSolicitud }: { onAbrirSolicitud: (id: strin
     d.setDate(d.getDate() + 7);
     return isoLocal(d);
   })();
-  const presupuestosPorCerrar = (presupuestos ?? []).filter(
-    (p) => p.estado === 'Pendiente' && p.fecha_validez && p.fecha_validez <= limite7d,
-  );
+  const presupuestosPorCerrar = presupuestosPorCaducar(presupuestos ?? [], limite7d);
 
   // 5. Visita Realizada cuyo contacto coincide con una solicitud cerrada que todavía
   // no tiene visita_id — el cruce automático (vincularSolicitudPorVisita, VisitaForm.tsx) solo

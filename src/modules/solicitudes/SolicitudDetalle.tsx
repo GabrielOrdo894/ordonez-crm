@@ -25,6 +25,10 @@ import {
   type TipoSolicitud,
   tieneRespuestaSinRevisar,
 } from './types';
+import { DuplicadosAviso } from './DuplicadosAviso';
+import { PlantillasRespuesta } from './PlantillasRespuesta';
+import { recordatorioQueToca } from './seguimiento';
+import { hoyLocalIso, isoLocal } from '../../lib/fechas';
 
 // Inverso de fuenteDesdeContacto() (funnelTracking.ts): canal de la solicitud → «Origen del contacto» de la visita.
 function contactoDesdeFuente(fuente: string | null | undefined): string {
@@ -44,6 +48,10 @@ type SolicitudDetalleProps = {
   tipo: 'solicitud' | 'seguimiento';
   id: string;
   onClose: () => void;
+  // Seguimiento abierto desde la pestaña «Seguimiento»: fecha de envío del presupuesto, para saber
+  // si toca el recordatorio de 3 o de 7 días (2026-12-10).
+  envioIso?: string | null;
+  onAbrirSolicitud?: (id: string) => void;
 };
 
 type VarianteBadge = 'pendiente' | 'confirmada' | 'realizada' | 'cancelada' | 'vencida' | 'en-espera' | 'default';
@@ -65,7 +73,7 @@ function fecha(f: string | null) {
 type PresupuestoResumen = { id: string; numero: string | null; cliente_nombre: string | null };
 type VisitaResumen = { id: string; nombre: string | null; apellidos: string | null; direccion: string | null; fecha_visita: string | null };
 
-export function SolicitudDetalle({ tipo, id, onClose }: SolicitudDetalleProps) {
+export function SolicitudDetalle({ tipo, id, onClose, envioIso, onAbrirSolicitud }: SolicitudDetalleProps) {
   const toast = useToast();
   const confirmar = useConfirmar();
   const queryClient = useQueryClient();
@@ -190,12 +198,26 @@ export function SolicitudDetalle({ tipo, id, onClose }: SolicitudDetalleProps) {
     queryClient.invalidateQueries({ queryKey: ['solicitudes'] });
     queryClient.invalidateQueries({ queryKey: ['presupuestos', 'respuestas-pendientes'] });
     queryClient.invalidateQueries({ queryKey: ['presupuestos', 'seguimiento', id] });
+    queryClient.invalidateQueries({ queryKey: ['presupuestos', 'seguimiento-enviados'] });
     queryClient.invalidateQueries({ queryKey: ['uso-ia'] });
   };
 
+  // Recordatorio que toca en un presupuesto enviado sin respuesta (null si no toca o si el cliente
+  // ya respondió). La IA solo redacta el borrador; el CRM no envía nada.
+  const recordatorio =
+    tipo === 'seguimiento' && presupuesto && !presupuesto.ultima_respuesta_cliente_fecha
+      ? recordatorioQueToca(
+          envioIso ?? null,
+          hoyLocalIso(),
+          presupuesto.mensaje_seguimiento_enviado_en ? isoLocal(new Date(presupuesto.mensaje_seguimiento_enviado_en)) : null,
+        )
+      : null;
+
   const generarMutation = useMutation({
     mutationFn: async () => {
-      const { data, error } = await supabase.functions.invoke('generar-mensaje-ia', { body: { tipo, id, modelo } });
+      const { data, error } = await supabase.functions.invoke('generar-mensaje-ia', {
+        body: { tipo, id, modelo, ...(recordatorio ? { recordatorio_dias: recordatorio } : {}) },
+      });
       if (error) {
         // supabase-js deja error.message genérico ("Edge Function returned a non-2xx status
         // code") en vez del mensaje real del body — hay que leerlo de error.context (bug real
@@ -233,7 +255,13 @@ export function SolicitudDetalle({ tipo, id, onClose }: SolicitudDetalleProps) {
     },
     onSuccess: () => {
       invalidarListas();
-      toast.success(tipo === 'solicitud' ? 'Marcado como aceptado y enviado' : 'Respuesta marcada como revisada');
+      toast.success(
+        tipo === 'solicitud'
+          ? 'Marcada como respondida (en espera)'
+          : recordatorio
+            ? 'Recordatorio marcado como enviado'
+            : 'Respuesta marcada como revisada',
+      );
     },
     onError: (error) => toast.error(error.message),
   });
@@ -347,7 +375,11 @@ export function SolicitudDetalle({ tipo, id, onClose }: SolicitudDetalleProps) {
   // el flujo de generar/marcar — aunque `estado` siga "Enviada" (ya no se revierte a "Nueva" al
   // llegar una respuesta, decisión de Gabriel 2026-08-26, para no distorsionar el embudo).
   const respuestaSinRevisar = tipo === 'solicitud' && !!solicitud && tieneRespuestaSinRevisar(solicitud);
-  const enviado = tipo === 'solicitud' ? solicitud?.estado === 'Enviada' && !respuestaSinRevisar : !!presupuesto?.mensaje_seguimiento_enviado;
+  // Con un recordatorio pendiente se vuelve a ofrecer generar/marcar aunque ya se mandara uno antes.
+  const enviado =
+    tipo === 'solicitud'
+      ? solicitud?.estado === 'Enviada' && !respuestaSinRevisar
+      : !recordatorio && !!presupuesto?.mensaje_seguimiento_enviado;
   const cerrada = tipo === 'solicitud' && (solicitud?.estado === 'No concretada' || solicitud?.estado === 'Rechazada');
 
   // Cambiar el estado desde la cabecera — los cierres (No concretada/Rechazada) piden confirmación
@@ -373,7 +405,7 @@ export function SolicitudDetalle({ tipo, id, onClose }: SolicitudDetalleProps) {
           <h1 className="text-lg font-semibold text-gray-900 truncate">
             {tipo === 'solicitud'
               ? solicitud?.nombre || solicitud?.email || '(sin nombre)'
-              : `Respuesta a ${presupuesto?.numero}`}
+              : `${presupuesto?.ultima_respuesta_cliente_fecha ? 'Respuesta a' : 'Seguimiento de'} ${presupuesto?.numero}`}
           </h1>
           <p className="text-sm text-gray-500">
             {tipo === 'solicitud' && solicitud
@@ -390,6 +422,8 @@ export function SolicitudDetalle({ tipo, id, onClose }: SolicitudDetalleProps) {
           {respuestaSinRevisar && <Badge variant="pendiente">Nueva respuesta</Badge>}
         </span>
       </div>
+
+      {tipo === 'solicitud' && solicitud && <DuplicadosAviso solicitud={solicitud} onAbrirSolicitud={onAbrirSolicitud} />}
 
       {tipo === 'solicitud' && solicitud && (
         <div className="bg-surface border border-gray-200 rounded-sm p-3 mb-5">
@@ -489,6 +523,15 @@ export function SolicitudDetalle({ tipo, id, onClose }: SolicitudDetalleProps) {
             </div>
           ) : (
             <>
+              {tipo === 'solicitud' && solicitud && <PlantillasRespuesta solicitud={solicitud} />}
+
+              {recordatorio && (
+                <p className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-sm px-3 py-2">
+                  Sin respuesta del cliente: toca el recordatorio de los {recordatorio} días. Genera el borrador, revísalo y
+                  envíalo tú; el CRM no manda nada.
+                </p>
+              )}
+
               {!mensaje && (
                 <div className="bg-surface border border-gray-200 rounded-sm p-4">
                   <p className="text-xs font-semibold uppercase tracking-wide text-gray-400 mb-3 flex items-center gap-1.5">
@@ -502,7 +545,11 @@ export function SolicitudDetalle({ tipo, id, onClose }: SolicitudDetalleProps) {
                     <Button onClick={() => generarMutation.mutate()} disabled={generarMutation.isPending}>
                       <span className="flex items-center gap-1.5">
                         <Sparkles size={14} />
-                        {generarMutation.isPending ? 'Generando…' : 'Generar mensaje de respuesta'}
+                        {generarMutation.isPending
+                          ? 'Generando…'
+                          : recordatorio
+                            ? `Generar recordatorio (${recordatorio} días)`
+                            : 'Generar mensaje de respuesta'}
                       </span>
                     </Button>
                   </div>
@@ -554,7 +601,7 @@ export function SolicitudDetalle({ tipo, id, onClose }: SolicitudDetalleProps) {
                   <Button variant="secondary" onClick={() => generarMutation.mutate()} disabled={generarMutation.isPending}>
                     <span className="flex items-center gap-1.5">
                       <Sparkles size={14} />
-                      {generarMutation.isPending ? 'Generando…' : 'Volver a generar'}
+                      {generarMutation.isPending ? 'Generando…' : recordatorio ? `Generar recordatorio (${recordatorio} días)` : 'Volver a generar'}
                     </span>
                   </Button>
                   <Button onClick={() => marcarEnviadoMutation.mutate()} disabled={marcarEnviadoMutation.isPending}>
@@ -564,7 +611,13 @@ export function SolicitudDetalle({ tipo, id, onClose }: SolicitudDetalleProps) {
                           presupuestos.estado a Aceptado (eso solo pasa desde las acciones masivas de
                           SolicitudesPage). Etiqueta distinta para no dar a entender que ya se aceptó
                           el presupuesto (hallazgo real, revisión 2026-08-12). */}
-                      {tipo === 'solicitud' ? 'Aceptado y enviado' : 'Marcar respuesta como revisada'}
+                      {/* Pone la solicitud en «Enviada», que se ve como «En espera» (types.ts): antes decía
+                          «Aceptado y enviado», pero no acepta nada (2026-12-10). */}
+                      {tipo === 'solicitud'
+                        ? 'Respondida, en espera'
+                        : recordatorio
+                          ? 'Marcar recordatorio como enviado'
+                          : 'Marcar respuesta como revisada'}
                     </span>
                   </Button>
                   {tipo === 'solicitud' && (
