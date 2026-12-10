@@ -8,6 +8,9 @@ export type Proveedor = {
   direccion: string | null;
   telefono: string | null;
   email: string | null;
+  // Papelera (2026-12-10): toda lectura activa filtra eliminado_en is null.
+  eliminado_en?: string | null;
+  eliminado_por?: string | null;
 };
 
 export type NuevoProveedor = Omit<Proveedor, 'id' | 'created_at'>;
