@@ -1193,3 +1193,28 @@
   ordonezrenov.com y política de privacidad) y se pasó a «En producción», sin verificar: al conectar sale el aviso
   «app no verificada» (Configuración avanzada → Ir a…), límite de 100 usuarios. Los tokens emitidos en modo prueba
   siguen caducando: hay que reconectar una vez Calendar, Gmail y Search Console desde el CRM.
+
+## 2026-12-11 — Comisiones rediseñada: «Próxima liquidación» y liquidaciones agrupadas
+
+`ComisionesPage.tsx` cambia de diseño (Gabriel eligió la propuesta 1 de 8). Arriba, la tarjeta «Próxima liquidación»
+con el total pendiente, el reparto Gabriel/Santiago y el botón «Marcar como liquidada hoy» (marca todos los cobros
+pendientes); al lado, la tabla de cobros pendientes (se pueden liquidar solo algunos seleccionándolos). Debajo,
+«Liquidaciones hechas»: los cobros de `comisiones_cobros` agrupados por `recibida_en`, plegables, con «Deshacer esta
+liquidación» (pide confirmación). Mismo modelo de datos: sin tabla nueva, una liquidación es el conjunto de filas con la
+misma fecha. Se quitan el buscador y el filtro Todas/Pendientes/Recibidas, que ya no hacen falta.
+
+## 2026-12-11 — Registro del presupuesto y ficha nueva (propuesta 8 + plan de pago arriba)
+
+- Tabla nueva `presupuesto_registro` (migración `20261211192031_presupuesto_registro.sql`): entradas con fecha,
+  tipo (origen, version, firma, pago, acuerdo, email, pendiente, nota), título, detalle, autor, `datos` jsonb
+  (versiones: `{version, total_ttc, cambios:[{ref, partida, antes, ahora}]}`) y `resuelto` para los pendientes.
+  Las 95 notas internas existentes se copiaron como entrada «nota»; `presupuestos.nota_interna` se conserva pero
+  la ficha ya no la edita. P-2026-0097 (Guarnieri) lleva el historial completo como ejemplo real.
+- Ficha de presupuesto (`DocumentoDetalleInline.tsx`), diseño elegido por Gabriel: plan de pago arriba del todo
+  (sin cifras resumen, que «no aportan»), cuatro tarjetas (estado y firma, dinero, siguiente paso = primer
+  pendiente abierto, cliente), y debajo el registro a la izquierda (`RegistroPresupuesto.tsx`: pendientes con
+  casilla, versiones solo si hay más de una, línea de tiempo que mezcla el registro con `documento_eventos`) y el
+  documento a la derecha. Sin el recuadro Firmado/Cobrado/Falta (Gabriel: no aporta). Las facturas no cambian.
+- `estadoPlazos`: el último plazo va siempre con la factura final; un acompte de más (AC-2026-0024 de Guarnieri,
+  cobro de más que se descuenta al final) ya no lo marca como facturado. Test añadido.
+- Pendiente: `PendienteEnvioDetalle.tsx` (Solicitudes) sigue mostrando `nota_interna`.

@@ -363,1063 +363,140 @@ Para gráficos → `recharts` (añadir en Bloque 4, solo Dashboard admin).
 
 ---
 
-## 10. Notas importantes
 
-- **`.env` nunca va a Git.** El `.gitignore` debe incluirlo desde el inicio.
-- **RLS activado** en Supabase (2026-08-04) en las 21 tablas, con política uniforme `authenticated`-only
-  (`for all to authenticated using (true) with check (true)`): cualquier usuario logueado en el CRM tiene acceso
-  completo, el rol público/anon no tiene ninguno. Las Edge Functions usan `SUPABASE_SERVICE_ROLE_KEY` (saltan RLS
-  siempre), así que no se ven afectadas.
-- **Google APIs opcionales:** sin Maps → input texto normal. Sin Calendar → `<input type="date">`.
-- **PDFs:** A4, márgenes 15mm, fuente Helvetica. Estructura: portada → contenido → T&C.
-- **Bilingüe ES/FR:** documentos financieros y planes de obra en el idioma del documento.
-  La interfaz del programa es siempre en español.
-- **Adjuntos de gastos:** Supabase Storage (bucket `justificantes`). No en base64 en la BD.
-- **Despliegue:** Netlify o Vercel con `npm run build`. El plan gratuito es suficiente.
-- **Papelera (soft-delete)** en `visitas`, `presupuestos` y `facturas` (2026-08-06): borrar desde el CRM ya no
-  hace `DELETE`, actualiza `eliminado_en`/`eliminado_por` y la fila deja de aparecer en listados/dashboards/pipeline
-  (todas las lecturas activas filtran `.is('eliminado_en', null)`). Recuperar o borrar definitivamente desde
-  `/papelera`. Al añadir una lectura nueva de estas 3 tablas, aplicar siempre ese filtro salvo que sea una
-  búsqueda por id ya conocido o una actualización dirigida.
-  - **Excepción — facturas nunca se borran definitivamente** (2026-08-06): la numeración es correlativa sin
-    huecos por ley (Code de commerce art. A123-12 en FR, RD 1619/2012 en ES). Desde `/papelera` una factura
-    solo se puede restaurar, nunca eliminar de verdad. Para anular una factura real hace falta una factura
-    rectificativa (implementada 2026-08-11, ver más abajo), no un borrado.
-- **Tests:** Vitest (`npm run test`) cubre la lógica financiera crítica (`lineas.ts`, `iva.ts`,
-  `lineaDeduccionAcomptes`/`lineasRectificativa` en `facturas/types.ts`, `ofx.ts`) más `fiscalidad/calculos.ts`,
-  `filtroTexto.ts`, `numeracion.ts` (`numeroOrdenable`) y `pipelineSync.ts` (`etapaAutomatica`). Añadir tests ahí
-  al tocar cálculos de totales/IVA/acomptes o esta lógica de negocio.
-- **RGPD — pestaña "Privacidad" en la ficha de cliente** (`ClientePrivacidadTab.tsx`, 2026-08-06, corregido
-  2026-08-09 y 2026-08-11): exporta a JSON o purga en cascada (borrado duro real, irreversible) todo lo
-  vinculado a un cliente en `visitas`, `notas_cliente`, `proyectos`, `presupuestos`, `gastos`, `galeria`, más
-  `documento_eventos`/`movimientos_banco` indirectos. **Excepción — facturas**: nunca se borran, ni siquiera
-  aquí, por la misma razón que en `/papelera` (numeración correlativa legal, ver nota de arriba); el derecho al
-  olvido se cumple anonimizando `cliente_nombre`/`cliente_dir`/`cliente_email`/`cliente_tel` en la factura en
-  vez de eliminar la fila. Cumple el derecho de acceso/eliminación que el T&C promete al cliente. Las fotos de
-  galería en Storage se borran también (corrección 2026-08-12, best-effort — un fallo no aborta la purga del
-  resto), igual que los justificantes de gastos en Storage (corrección 2026-08-14, mismo best-effort —
-  `gastos.adjunto_url` ya guarda el path del bucket privado `justificantes` directamente, sin recorte de URL).
-  **Corrección 2026-08-11**: `solicitudes` (Bloque 6 — llega antes de que exista una visita, así que no
-  cuelga de `visita_id` como el resto) se había quedado fuera tanto de la exportación como de la purga desde
-  que existe la tabla (28 julio) — un cliente que escribió por el formulario web mantenía su nombre/email/
-  teléfono/mensaje en `solicitudes` aunque se "purgaran" todos sus datos. Ahora se localiza por
-  teléfono/email normalizado del cliente (cruzando todas sus visitas, mismo criterio que
-  `pipelineSync.ts`/`documenso-webhook`) y se incluye en ambos flujos, junto con sus `funnel_eventos`.
-- **Buscador global** (`Ctrl/Cmd+K`, `BuscadorGlobal.tsx`, 2026-08-06): busca clientes/presupuestos/facturas
-  desde cualquier pantalla.
-- **Aviso diario por email** (`supabase/functions/alerta-diaria`, cron `alerta-diaria-urgentes` a las 06:30 UTC,
-  2026-08-06): si hay facturas vencidas, presupuestos caducados/a punto de caducar (7 días) o solicitudes
-  nuevas sin revisar, manda un resumen a reformasordonezeus@gmail.com. Si no hay nada urgente, no envía nada
-  (evita ruido diario). Reutiliza el envío por Gmail de `notificar-visita`. No cubre alertas fiscales (fuera
-  de alcance a propósito, esas ya se ven en Fiscalidad).
-- **Control de versiones** (2026-08-11): el proyecto vive en git desde esta fecha, repo privado en
-  `github.com/GabrielOrdo894/ordonez-crm`, con CI en GitHub Actions (build + test + lint en cada push a
-  `main`). Antes de esto no había historial — cualquier referencia a "commits antiguos" antes del
-  2026-08-11 no existe. Las carpetas de negocio están excluidas del repo a propósito (datos de
-  clientes, no son código) — siguen solo en disco local, todas agrupadas bajo `negocio/` desde
-  2026-08-18 (`negocio/avatares/`, `negocio/catalogo/` —renombrada desde `catalogos/`—,
-  `negocio/equipo-marketing/`, `negocio/equipo-presupuestos/`, `negocio/guias/`,
-  `negocio/modificaciones/`, `negocio/nueva solicitud de presupuesto/`,
-  `negocio/plantilla de presupuesto/`, `negocio/plantillas-email/`,
-  `negocio/solicitudes-presupuesto/`, `negocio/documentos legales/`).
-- **Vite 8 y React Router 7** (2026-08-11): actualizados desde Vite 5 y React Router 6 para corregir
-  vulnerabilidades de `npm audit` (alta en esbuild, moderadas en react-router). El routing sigue siendo
-  declarativo clásico (`BrowserRouter`/`Routes`/`Route`/`useNavigate`/`Link`, sin rutas splat ni data
-  routers) — es el modo con menos cambios de comportamiento entre v6 y v7.
-- **ESLint + Prettier** (2026-08-11): `npm run lint` / `npm run format`. Tipado estricto también en las
-  Edge Functions de `supabase/functions/` (antes tenían 36 usos de `any`) — ojo, esos ficheros no están
-  cubiertos por `tsc -b` (fuera de `tsconfig.app.json`), así que un error de tipos ahí solo lo pilla el
-  lint o Deno, no el build.
-- **Tracking del embudo de Solicitudes** (`funnel_eventos`, 2026-08-11): tabla nueva que registra,
-  con fecha, cada etapa por la que pasa una solicitud entrante hacia convertirse en negocio real:
-  `solicitud_entrada` · `solicitud_respondida` · `solicitud_descartada` ·
-  `solicitud_vinculada_presupuesto` · `presupuesto_enviado` · `presupuesto_aceptado` ·
-  `presupuesto_firmado` · `presupuesto_rechazado` (constantes en `src/lib/funnelTracking.ts`,
-  función `registrarEventoFunnel`). Se inserta desde los mismos sitios donde ya cambia el estado
-  real (`SolicitudDetalle.tsx`, `SolicitudesPage.tsx`, `PresupuestosPage.tsx`,
-  `DocumentoDetalleInline.tsx`, y las Edge Functions `revisar-gmail`/`documenso-webhook` para lo
-  que ocurre sin que haya nadie con el CRM abierto) — nunca por trigger de base de datos, para
-  mantener el mismo estilo del resto del proyecto (llamadas explícitas, como `notaSistema`/
-  `registrarEvento`). Se visualiza en `/solicitudes` (embudo de los últimos 90 días) y en
-  Dashboard → Marketing (mismo embudo + desglose de conversión a firma por `fuente`, filtrado por
-  el período ya seleccionado en ese dashboard). El generador de mensajes con IA sigue existiendo
-  tal cual (Gabriel ya paga los créditos de la API) pero vive solo en la ficha de detalle de cada
-  solicitud (`SolicitudDetalle.tsx`), no en la pantalla principal — esa quedó dedicada al tracking.
-- **Facturas rectificativas** (2026-08-11): `facturas.tipo` admite ahora `'rectificativa'` además de
-  `'normal'`/`'acompte'`, con su propia secuencia de numeración (`seq_factura_rectificativa`,
-  prefijo `R-`) y columna `factura_original_id` apuntando a la factura que corrige — mismo patrón
-  que las facturas `acompte`. Acción "Crear factura rectificativa" en el menú de cada fila de
-  `/finanzas/facturas`: abre `FacturaForm` con las líneas de la original en negativo
-  (`lineasRectificativa` en `facturas/types.ts`) y nota de referencia automática. El PDF y las
-  vistas previas la titulan "FACTURA RECTIFICATIVA"/"FACTURE RECTIFICATIVE"
-  (`tituloDocumentoFactura` en `facturas/types.ts`). Igual que el resto de facturas, nunca se
-  borra de verdad (numeración correlativa legal, ver nota de arriba).
-- **2 avisos de seguridad de Supabase pendientes, aceptados a propósito** (revisión 2026-08-11):
-  *Leaked Password Protection* desactivada — no se puede activar con las herramientas MCP
-  disponibles (es un toggle de Auth en el dashboard de Supabase, no una migración SQL), pendiente
-  de que Gabriel lo active en Authentication → Policies. Extensión `pg_net` instalada en el
-  schema `public` — Postgres no permite `ALTER EXTENSION ... SET SCHEMA` para `pg_net`
-  (`ERROR 0A000`); moverla exigiría recrearla y arriesgaría los cron jobs que dependen de ella
-  (`alerta-diaria`, `revisar-gmail-diario`), así que se deja como está.
-- **CORS de las Edge Functions restringido a `https://ordonezrenov.com`** (2026-08-12): las 6 funciones con
-  `verify_jwt: true` (`google-token`, `documenso-crear-envelope`, `revisar-gmail`, `generar-mensaje-ia`,
-  `notificar-visita`, `alerta-diaria`) tenían `Access-Control-Allow-Origin: '*'` — endurecido al dominio real
-  donde vive el CRM. La autorización de verdad ya la hacía `esLlamadaAutorizada()` comprobando el rol del JWT
-  (no solo que esté firmado), así que esto es defensa en profundidad, no el cierre de un agujero explotable.
-  `google-oauth-callback` y `documenso-webhook` (`verify_jwt: false`) se quedan en `'*'` a propósito — son
-  webhooks públicos por diseño (redirect de Google, callback de Documenso), no los llama el frontend del CRM.
-- **Traducción interna de presupuestos ES↔FR** (columna `traduccion` jsonb, Edge Function
-  `traducir-presupuesto`, 2026-08-13): acción "Traducir a español/francés" en el menú de 3 puntos de
-  `/finanzas/presupuestos` — pensada para que Gabriel o su especialista puedan leer un presupuesto en el
-  otro idioma (ej. un presupuesto en francés revisado por un especialista que solo lee español), no para
-  enviarlo al cliente. La IA (Sonnet, se prioriza precisión sobre coste) traduce únicamente el texto libre
-  que Gabriel redactó a mano — designación/descripción de cada línea, `nota` del documento y los conceptos
-  del plan de pago — nunca precios, cantidades, IVA ni el país. Los Términos y Condiciones **nunca se
-  traducen con IA**: el PDF traducido (`generarPdfPresupuestoTraducido` en `generarPdfPresupuesto.ts`)
-  simplemente construye el documento con `idioma` invertido, reutilizando el T&C real ya redactado en
-  Configuración para ese idioma — por eso ignora a propósito un T&C propio del presupuesto (pestaña
-  "Condiciones"), que solo existiría en el idioma original y no se puede traducir sin riesgo. El PDF
-  resultante lleva una franja de aviso en cada página ("TRADUCCIÓN INTERNA — NO VÁLIDA COMO DOCUMENTO
-  OFICIAL") para que nunca se confunda con el documento real. La traducción se guarda en el presupuesto
-  (se puede volver a generar si las líneas cambian) — no se descarga hasta que existe.
-- **Libro diario y Libro mayor (PCG, solo Francia)** (tabla `asientos_contables`, 2026-08-14): primera
-  pieza de la contabilidad legal francesa (Code de commerce art. L123-12 a L123-24) construida dentro del
-  CRM — confirmado régimen **réel normal IS + réel normal TVA** en el documento de síntesis del Guichet
-  Unique, lo que descarta la vía EFI gratuita para la liasse fiscale (queda para una ronda futura, ver
-  abajo). `asientos_contables` es **insert-only a propósito** (RLS solo `select`+`insert`, sin política de
-  `update`/`delete`) para que la inalterabilidad legal se cumpla a nivel de base de datos, no solo de
-  buena fe en el código — un asiento mal hecho se corrige con uno nuevo, nunca editando la fila. Los
-  asientos se generan automáticamente (`src/lib/asientosContables.ts`, mismo patrón que
-  `notaSistema`/`registrarDecision`) al **crear** un Gasto o Factura de `pais = 'Francia'` y al
-  **registrar un cobro** — nunca al editar un documento ya contabilizado (limitación conocida: si se
-  edita un Gasto/Factura después de que su asiento ya existe, el asiento queda desactualizado; no hay
-  rectificación automática todavía). Gastos usa la cuenta PCG ya existente en `cuenta_contable`
-  (`CUENTAS_FR`); si no tiene una asignada cae en la cuenta de espera `471` en vez de perderse. Facturas
-  no tiene campo de cuenta propio — la venta (`706`)/TVA collectée (`44571`) se derivan de `tipo_iva` y
-  `lineas` en el momento de generar el asiento. `/contabilidad/diario` (cronológico) y
-  `/contabilidad/mayor` (agrupado por cuenta, con saldo) son de solo lectura. **Fuera de esta ronda**:
-  registro de inmovilizado/amortizaciones por activo individual (hoy la amortización es un gasto
-  agregado en cuenta `68x`), y la liasse fiscale (2065 + tableaux 2050-2059-G) con su transmisión
-  EDI-TDFC obligatoria — necesita un partenaire EDI barato o que el CRM se acredite como partenaire EDI
-  ante la DGFiP (proyecto aparte).
-- **Inmovilizado, rectificación de asientos y liasse fiscale (ronda 2)** (2026-08-14): tabla
-  `inmovilizado` (RLS `authenticated for all`, a diferencia de `asientos_contables` sí es editable —
-  es un registro, no un libro contable) + columna `gastos.inmovilizado_id`. `src/lib/inmovilizado.ts`
-  (`calcularDotacionAnual` lineal con prorrateo por meses completos, `generarDotacionEjercicio`
-  idempotente por año) + pestaña Fiscalidad → "Inmovilizado" (`TabInmovilizado.tsx`): alta/edición/baja
-  de activos y botón "Generar dotación del ejercicio" por activo, que crea el `gasto` (cuenta `681`) y
-  su asiento igual que si se hiciera a mano en Gastos — cero lógica duplicada.
-  **Rectificación de asientos**: `asientos_contables` ganó una columna `tipo_evento`
-  (`'creacion' | 'cobro'`, distingue la emisión/gasto del cobro de una Factura, ambos comparten
-  `documento_tipo='factura'`) y `rectificarAsientos()` en `asientosContables.ts` — al editar un
-  Gasto/Factura de Francia ya contabilizado, inserta la reversa (debe/haber invertidos) del evento
-  correspondiente y registra uno nuevo con los valores corregidos; nunca toca la fila original (sigue
-  sin política de update/delete). Cierra la limitación documentada en la ronda 1.
-  **Liasse fiscale**: `cabeceraDocumento`/`piePagina` (antes locales de `generarPdfRemuneracion.ts`)
-  se movieron a `pdfEmpresa.ts` para reutilizarlos. `useComptaFrancia.ts` calcula el compte de résultat
-  agrupando `asientos_contables` por prefijo de cuenta PCG — **siempre por saldo neto (`debe − haber`),
-  nunca sumando un solo lado**, porque una rectificación inserta su reversa en la misma cuenta y sumar
-  solo `debe` (o solo `haber`) contaría el importe original dos veces y la reversa ninguna (bug real
-  encontrado y corregido en la verificación de esta ronda) — y el bilan simplificado (trésorerie desde
-  `512`, créances clients desde Facturas pendientes de Francia, inmovilizado neto desde el registro).
-  Pestaña "Liasse fiscale" (`TabLiasseFiscale.tsx`) muestra ambos y descarga un PDF resumen
-  (`generarPdfLiasseFiscale.ts`) organizado por tableau (2058-A/2054-2055/2050-2051/2052-2053), con
-  una franja de aviso "documento de preparación interna, no es el Cerfa oficial". **Dettes
-  fournisseurs siempre a 0€**, mostrado explícitamente en la UI y el PDF — los Gastos no llevan estado
-  de pago pendiente, así que el bilan puede no cuadrar exactamente y se avisa en vez de disimularlo.
-  **Sigue fuera de alcance a propósito** (decisión explícita con Gabriel): la transmisión EDI-TDFC real
-  (partenaire EDI de pago o acreditación del CRM ante la DGFiP) — el PDF resumen es para entregar a
-  quien haga esa transmisión, no la sustituye. Gabriel eligió **Edifiscale** (R&N Solutions SAS,
-  partenaire EDI n° 7500810) como partenaire EDI — 60€ HT por declaración, sin abono anual, y admite
-  importar un CSV de la "balance comptable" para auto-rellenar importes. `/contabilidad/mayor` tiene un
-  segundo botón "Exportar para Edifiscale (CSV)" que genera ese fichero en su formato exacto (modelo
-  real entregado por Edifiscale en `negocio/documentos legales/edifiscale/modele-balance.csv`, no inventado): columnas
-  `Compte;Libellé;Débit;Crédit`, cuenta PCG rellenada a 6 dígitos con ceros a la derecha (`512`→
-  `512000`), libellé sin el código, importes con coma decimal. **Sin probar contra su importador
-  real** (no tengo cuenta en Edifiscale) — Gabriel debe confirmarlo con una prueba antes de depender de
-  él para la declaración real; si el CSV entrecomillado (así lo genera `exportarCSV.ts` para todo el
-  CRM) da problemas, es un ajuste trivial.
-- **Vinculación automática solicitud ↔ presupuesto en el embudo de conversión** (2026-08-19): antes el
-  escalón "Vinculadas a presupuesto" del embudo (`/solicitudes`) dependía por completo de que alguien
-  entrara a la solicitud y eligiera el presupuesto a mano en el desplegable de `SolicitudDetalle.tsx` —
-  casi nunca se hacía, así que ese escalón salía vacío aunque los escalones de después (enviado,
-  firmado...) tuvieran números normales, porque esos se cuentan por `presupuesto_id` sin pasar por la
-  solicitud (hallazgo real de Gabriel, auditoría 2026-08-19). `vincularSolicitudPorContacto()`
-  (`src/lib/funnelTracking.ts`) cruza `cliente_tel`/`cliente_email` del presupuesto recién creado contra
-  `solicitudes` sin vincular por teléfono normalizado o email en minúsculas — mismo criterio que
-  `datosContactoCliente()` en `ClientePrivacidadTab.tsx`/`pipelineSync.ts` — y si hay coincidencia
-  (la solicitud más reciente si hay varias) actualiza `presupuesto_vinculado_id` y registra el evento de
-  funnel, sin intervención manual. Se llama desde `PresupuestoForm.tsx` al crear un presupuesto nuevo
-  (best-effort, no bloqueante, igual que `sincronizarPipelineCliente`) y desde el agente
-  `creador-presupuestos` (paso 7 de su proceso) cuando inserta por SQL directo, que es la vía más
-  habitual. El desplegable manual de `SolicitudDetalle.tsx` sigue existiendo para los casos que no
-  cruzan (contacto distinto al de la visita, presupuesto de un cliente recurrente sin solicitud
-  rastreada). Se hizo también un backfill único sobre datos existentes: 6 solicitudes antiguas
-  vinculadas retroactivamente por este mismo cruce. **Corrección del mismo día**: el cruce vinculaba
-  la solicitud sin exigir que ya tuviera el evento `solicitud_respondida` — si una solicitud llegaba
-  a `solicitud_vinculada_presupuesto` sin haber pasado antes por "Enviada" en el CRM (presupuesto
-  creado directo, sin tocar Solicitudes), el embudo mostraba más "Vinculadas a presupuesto" que
-  "Respondidas" (hallazgo real de Gabriel, 3 casos reales: rosarito.olabe@gmail.com, isabel
-  (holaiza@gmail.com), ludogadois@gmail.com). `vincularSolicitudPorContacto()` ahora registra también
-  `solicitud_respondida` (idempotente, no duplica si ya existía) antes de `solicitud_vinculada_presupuesto`
-  — mismo fix aplicado al paso 7 del agente `creador-presupuestos`. La tabla de "Solicitudes entrantes" y la ficha de
-  la solicitud muestran ahora el número de presupuesto vinculado como enlace directo a su vista previa
-  (`navigate('/finanzas/presupuestos', { state: { verDocId, verDocTipo: 'presupuesto' } })`, mismo
-  patrón que ya usaba `BuscadorGlobal.tsx`).
-- **Corrección puntual del embudo — entradas backdateadas** (2026-08-19): 6 solicitudes creadas antes
-  del 11/08/2026 (fecha en la que arrancó `funnel_eventos`) nunca tuvieron su evento
-  `solicitud_entrada` pero sí llegaron a etapas posteriores después de esa fecha (p. ej. marcadas
-  "Enviada"), lo que producía un embudo sin sentido — más "Respondidas" que "Entradas" (hallazgo real
-  de Gabriel, auditoría 2026-08-19: 5 entradas / 6 respondidas). Se insertó a mano el evento
-  `solicitud_entrada` que faltaba para esas 6, con `created_at` igual a la fecha real de creación de
-  la solicitud — no hace falta ningún cambio de código, es un hueco histórico único de antes de que
-  el tracking existiera.
-- **Estados simplificados en Solicitudes & Seguimiento, y deduplicación real de solicitudes**
-  (2026-08-19): `solicitudes.estado` pierde el valor `Borrador` (quedan solo `Nueva` / `Enviada` /
-  `Descartada`, CHECK constraint actualizado) — antes lo ponía automáticamente
-  `generar-mensaje-ia` al redactar un mensaje con IA y casi nadie lo usaba a mano; ahora redactar
-  un mensaje ya no cambia el estado, la solicitud sigue en `Nueva` hasta marcarse `Enviada` de
-  verdad. El pseudo-estado de "Respuestas a presupuestos" (`estadoSeguimiento()` en
-  `solicitudes/types.ts`) pasa de `Nueva/Borrador/Enviada` a **`Nueva/Enviada/Aceptada`** — columna
-  nueva `presupuestos.seguimiento_concluido` (independiente del estado real
-  Pendiente/Aceptado/Rechazado del presupuesto, que sigue gestionándose aparte y sí afecta al
-  embudo). "Marcar como Aceptada" (bulk action en `SolicitudesPage.tsx` y botón en
-  `SolicitudDetalle.tsx`) es un **cierre definitivo**, no una casilla que se reabre sola: decisión
-  explícita de Gabriel — el objetivo de esta sección es rastrear hasta conseguir la visita (ya sea
-  ofreciéndola directamente o vía presupuesto orientativo); todo lo de después (presupuesto
-  definitivo post-visita, ajustes, facturas) sigue por email pero pertenece a
-  Presupuestos/Facturas, no a este tracking. Por eso `revisarRespuestasPresupuestos` en
-  `revisar-gmail` excluye directamente de su barrido (`eq('seguimiento_concluido', false)`)
-  cualquier presupuesto ya marcado Aceptada — deja de vigilarlo por completo, sin reapertura
-  automática (solo "Volver a Nueva"/"Reabrir conversación" a mano lo reactiva).
-  **Deduplicación real de solicitudes** (mismo hallazgo de Gabriel): el fallback
-  `detectarConversacionesDirectas` de `revisar-gmail` (fuente `email_directo`) dedupeaba solo por
-  `gmail_thread_id` — como la notificación automática del formulario web y la conversación real
-  con el cliente casi siempre viven en hilos de Gmail distintos, un cliente que ya tenía una
-  solicitud (o un presupuesto) y luego respondía por email generaba una segunda solicitud
-  duplicada (casos reales: florent.courally@yahoo.fr, rosarito.olabe@gmail.com — la primera
-  encontrada tras la corrección de 5 entradas/6 respondidas de arriba). Ahora, antes de crear una
-  solicitud nueva, se comprueba por email si ya existe un presupuesto en curso (se ignora, ya lo
-  cubre `revisarRespuestasPresupuestos`) o una solicitud sin descartar (se actualiza esa fila —
-  `gmail_thread_id`, resumen, y si estaba `Enviada` vuelve a `Nueva` — en vez de crear otra). Los 2
-  duplicados históricos ya existentes se marcaron `Descartada` con nota explicativa y se limpió su
-  `funnel_eventos`/`presupuesto_vinculado_id` para no inflar el embudo.
-- **`facturas.estructura_anterior`** (2026-08-22): antes de constituirse en EURL, Gabriel operaba
-  como autónomo — algunas facturas/acomptes de esa etapa (ej. `AC-2026-0020`, Bea Vangheluwe) se
-  registran igualmente en el CRM porque forman parte de una serie de pagos/acomptes de un proyecto
-  cuya factura final sí es ya de la société, y `lineaDeduccionAcomptes` necesita esa factura previa
-  para descontarla correctamente. Pero su importe **no es ingreso real de la EURL**: el checkbox
-  "Cobro de una estructura anterior a la EURL actual" en `FacturaForm.tsx` marca esa factura con
-  `estructura_anterior = true`, y entonces no genera (ni regenera al editar) apuntes en
-  `asientos_contables`, y queda excluida de `AsistenteIvaPage.tsx` (Asistente de IVA),
-  `RentabilidadPage.tsx`, `DashboardGeneralPage.tsx` y `VincularFacturaModal.tsx`. Las facturas
-  marcadas así que ya habían generado apuntes por error antes de que existiera el checkbox se
-  corrigen insertando la reversa exacta de esos apuntes (mismo patrón que `rectificarAsientos`,
-  hecho a mano para esas facturas puntuales) — el libro sigue cuadrando y sigue siendo insert-only,
-  simplemente el efecto neto de esa factura en la contabilidad de la société es cero. **Auditoría
-  2026-08-31:** una revisión encontró exactamente este patrón en `AC-2026-0020` (asientos del
-  14/08 revertidos el 22/08) y lo marcó como hallazgo crítico por no estar documentado aquí — no es
-  un error, es este mecanismo funcionando como está diseñado.
-- **Cuenta PCG 686 (dotations financières) no es amortización** (corregido 2026-08-31): tanto
-  `asientosContables.ts` (`esAmortizacion`) como `useComptaFrancia.ts` (`cargasExplotacion`)
-  trataban cualquier cuenta que empezara por `68` como amortización de inmovilizado (contrapartida
-  2801, dentro del resultado de explotación) — la 686 sí existe como opción real en
-  `categorias.ts` y es una dotation financière, no de explotación: su contrapartida debe ser el
-  banco (512) como cualquier gasto, y en el compte de résultat va en `cargasFinancieras`, no en
-  `cargasExplotacion`. Corregido a comprobar `681` exactamente en vez de `68` como prefijo; añadido
-  test de regresión en ambos ficheros.
-- **Cita legal del IVA reducido español corregida** (2026-08-31): `mencionIvaReducida('IVA_10')`
-  en `src/modules/finanzas/iva.ts` citaba *"artículo 279-0 bis del Código Fiscal Español"* — ese
-  artículo es del Code Général des Impôts **francés** (copy-paste de la línea de TVA_10 sin
-  actualizar), España no tiene un "Código Fiscal Español" con ese número. Corregido a
-  **artículo 91.Uno.2.10º de la Ley 37/1992 del IVA**, la base legal real del tipo reducido para
-  obras de renovación de vivienda en España. Este texto sale impreso en facturas/presupuestos
-  reales con IVA_10 — revisar si algún documento ya enviado a un cliente español con IVA_10 antes
-  de esta fecha lleva la cita antigua.
-- **`normalizarTelefono` unifica formato nacional e internacional** (corregido 2026-08-31): antes
-  solo quitaba caracteres no numéricos (`tel.replace(/\D/g, '')`), así que un mismo cliente
-  guardado como `"0612345678"` en un sitio y `"+33612345678"` en otro generaba dos claves
-  distintas y no cruzaba — la misma categoría de bug que ya se corrigió varias veces en el funnel
-  de Solicitudes (ver más arriba, 2026-08-19). Ahora se queda con los últimos 9 dígitos (núcleo
-  del número, igual en España y Francia), lo que unifica automáticamente nacional/internacional de
-  ambos países sin necesidad de detectar el prefijo.
-- **Auditoría profunda del CRM, primera ronda** (2026-08-31): primera auditoría completa (código +
-  seguridad + integridad de datos + lógica de negocio + fiscalidad) hecha con 4 subagentes en
-  paralelo. Sin hallazgos críticos ni altos de seguridad (RLS, CORS, secretos, inyección — todo
-  limpio). Corregido en esta ronda, además de lo ya documentado arriba: precio unitario negativo
-  sin validar en líneas de presupuesto/factura normal (ahora clamped a 0, igual que ya se hacía con
-  cantidad); export anual del embudo (`DashboardPage.tsx`, `exportarRegistroCompleto`) no filtraba
-  `eliminado_en` en presupuestos, podía sacar nombre/email real de un presupuesto ya en papelera;
-  3 sitios que limpian `visitas.google_event_id` sin comprobar el error de Supabase (violaba la
-  regla obligatoria del §1 de este documento); Inmovilizado no validaba `duracion_anios > 0` en el
-  formulario (podía romper "Generar dotación" con un error de división por cero). **Documentado
-  como ya conocido, no se tocó:** `documento_eventos`/`movimientos_banco` de una factura no se
-  borran en la purga RGPD (`ClientePrivacidadTab.tsx`) a propósito, ligados a la factura
-  anonimizada en vez de eliminarse — mismo criterio que "facturas nunca se borran" de arriba.
-- **`/code-review ultra` en la misma auditoría** (2026-08-31): encontró además una regresión real
-  del propio fix de precio negativo de arriba — `lineaDeduccionAcomptes` (factura final tras
-  acomptes) inserta a propósito una línea con `precio_unit` negativo y `referencia: 'ACOMPTE'`
-  incluso en una factura `normal`, y la validación nueva la bloqueaba; corregido excluyendo esa
-  referencia del check tanto en `validarLineas` como en el clamp de `LineasEditor.tsx`. También:
-  mismo problema de `precio_unit_max` (input "Precio hasta" de un presupuesto orientativo) sin
-  clamp ni validación — corregido igual que `precio_unit`, más el check de que el máximo no sea
-  menor que el mínimo. Y `documenso-webhook/index.ts` tiene su propia copia de
-  `normalizarTelefono` (Deno no puede importar `clientes/types.ts`) que se había quedado con la
-  versión antigua sin `.slice(-9)` — corregida igual que el resto.
-  **Falso positivo del review en la nube, a corregir por higiene de git:** marcó
-  `src/modules/visitas/horarioVisita.ts` y `VisitaReprogramarPage.tsx` como inexistentes/build
-  roto — ambos existen y compilan bien en local (`tsc -b` + `vite build` verificados), pero nunca
-  se han comiteado (`git status` los marca `??`); el review en la nube solo ve lo comiteado. Si se
-  hace push tal cual sin añadirlos, CI y el despliegue sí fallarían de verdad por esto — hay que
-  comitearlos antes de empujar la rama.
-- **Recuadro de cliente/potencial editable en VisitaForm.tsx, y división automática de
-  nombre/apellidos** (2026-09-02): antes, al elegir un cliente o potencial ya existente, el
-  recuadro resumen era de solo lectura (para un potencial completo solo se podía rellenar el
-  campo "Apellidos", que `ClientePotencial` nunca trae) — la única forma de corregir un dato mal
-  escrito era "Cambiar", que borra la selección entera (hallazgo real de Gabriel). Ahora el
-  recuadro tiene un botón "Modificar" que pide confirmación (`useConfirmar`, "el cambio se
-  guardará de forma permanente en esta visita") y, al aceptar, despliega los 4 campos
-  (nombre/apellidos/teléfono/email) editables ahí mismo, con "Listo" para volver al resumen. Si
-  a un potencial solo le falta el apellido, se sigue pidiendo sin confirmación (no es "modificar"
-  un dato correcto, es completar uno que falta). Nuevo `dividirNombreCompleto()` en
-  `clientes/types.ts` (primera palabra = nombre, resto = apellidos — sin mejor heurística
-  disponible sin depender de un servicio externo) aplicado tanto al elegir un potencial
-  (`aplicarPotencial`) como al `prefill.nombre` que llega de una solicitud/planning, para no tener
-  que rellenar los apellidos a mano en la mayoría de los casos.
-- **Aviso previo de "visita mañana" en la campana de notificaciones, y recordatorios de Calendar
-  por popup en vez de email** (2026-09-02): hasta ahora el único aviso de que había una visita
-  agendada era el email que manda `notificar-visita` al equipo al crearla/reprogramarla — ningún
-  recordatorio cercano a la fecha, ni en la app ni en el móvil (hallazgo real de Gabriel: le llegó
-  un email de aviso en vez de la notificación normal del móvil que le salía antes al poner un
-  recordatorio a mano en Google Calendar). Dos correcciones independientes: (1) la campana
-  (`useNotificaciones.ts`) tiene ahora un aviso "Visita mañana: Nombre — HH:MM — Dirección" para
-  cualquier visita `Pendiente` con `fecha_visita` = mañana (se autocompleta solo al día siguiente,
-  igual que el resto de avisos) — solo visible con el CRM abierto en el navegador, no es una
-  notificación push del sistema. (2) `recordatoriosVisita()` en `googleCalendar.ts` creaba los
-  recordatorios del evento (1 día antes + el mismo día a las 8:00) con `method: 'email'` en vez de
-  `method: 'popup'` — por eso llegaba un correo en vez de la notificación nativa de la app de
-  Calendar en el móvil. Corregido a `'popup'`, pero **solo afecta a visitas creadas o
-  editadas/reprogramadas a partir de ahora** — los eventos ya existentes en Calendar se quedan con
-  el recordatorio por email tal cual (decisión explícita de Gabriel: no merece la pena tocarlos a
-  mano uno a uno).
-- **Idioma en el título del evento de Google Calendar** (2026-09-03): `construirEventoPayload()`
-  en `googleCalendar.ts` añade ahora "(Francés)"/"(Español)" al final del título del evento
-  (`etiquetaIdiomaTitulo()`) según `visita.idioma` — para que Ricardo, que no habla francés, sepa
-  de un vistazo en el propio Calendar si tiene que ir acompañado a esa visita, sin abrir la
-  descripción completa del evento (petición de Gabriel). Igual que los dos cambios anteriores de
-  Calendar, solo afecta a visitas creadas o reprogramadas a partir de ahora.
-- **KPI de visitas del mes con desglose, y "Solicitudes & Seguimiento" reorganizado** (2026-09-06):
-  (1) la tarjeta "Visitas este mes" de Inicio añade una línea pequeña con el desglose por
-  `visita.estado` ("X realizadas · Y pendientes"), además del dato de progreso de pipeline que ya
-  tenía. (2) Las pestañas "Solicitudes entrantes" y "Respuestas a presupuestos" se fusionan en una
-  sola, **"Solicitud de presupuesto"** — Gabriel no usaba la segunda como algo aparte y las
-  respuestas ya se ven junto a las solicitudes de siempre. Ambas fuentes (tabla `solicitudes` y
-  presupuestos con respuesta detectada por `revisar-gmail`) se combinan en una única tabla
-  (`FilaUnificada` en `SolicitudesPage.tsx`, ids con prefijo `sol:`/`seg:` para poder seleccionar
-  filas mixtas y repartir la selección entre las mutaciones que correspondan al ejecutar una
-  acción masiva); una respuesta a presupuesto se etiqueta siempre como tipo "presupuesto
-  orientativo" en la columna "Solicita", reutilizando esa misma columna en vez de un eje de
-  "origen" nuevo. (3) Nueva pestaña **"Pendientes de enviar"**: columnas nuevas en `presupuestos`
-  (`mensaje_pendiente_texto`, `mensaje_pendiente_enviado_en`) para trackear mensajes de
-  WhatsApp/SMS ya redactados pero sin confirmar como enviados — el CRM no los envía (no hay
-  integración real de WhatsApp), es solo un recordatorio manual para no perder de vista a clientes
-  que entran por WhatsApp o llamada, canales que no dejan rastro de email. (4) `tipo_solicitud` se
-  autodetecta ahora también por palabras clave del propio comentario/tipo de reforma para los
-  formularios (Landbot/WordPress/EmailJS — `detectarTipoSolicitudDesdeTexto` en
-  `revisar-gmail/index.ts`), no solo por el asunto en conversaciones directas como antes; si no hay
-  ninguna señal clara sigue quedando `null` ("sin determinar"), no se fuerza una clasificación
-  dudosa. **Cuidado real encontrado en pruebas de navegador de esta misma ronda**: el badge nuevo
-  de "Pendientes de enviar" en `Sidebar.tsx` usaba la misma `queryKey` que la pestaña pero con un
-  `select` más corto (solo `id`) — Tanstack Query comparte una única caché por `queryKey` entre
-  todos los componentes, así que pisaba silenciosamente los datos completos y la tabla se quedaba
-  con numero/cliente/mensaje en blanco. Corregido a pedir las mismas columnas en los dos sitios,
-  mismo patrón que ya usaba a propósito `seguimientosParaBadge`/`respuestas-pendientes`. Regla a
-  tener en cuenta para cualquier badge nuevo del Sidebar que comparta `queryKey` con otra pantalla.
-- **Vista de detalle para "Pendientes de enviar"** (2026-09-07, ampliada el mismo día): al hacer
-  clic en una fila de esa pestaña se abre `PendienteEnvioDetalle.tsx` (mismo patrón de página
-  completa que `SolicitudDetalle.tsx`, no un modal ni pestaña nueva del navegador), en layout ancho
-  de dos columnas (`grid-cols-[1fr_360px]`, mismo patrón que `DocumentoDetalleInline.tsx` — la
-  primera versión usaba `max-w-2xl` centrado y quedaba demasiado vertical en desktop). Incluye:
-  - Aviso de advertencias arriba del todo si falta teléfono/email/visita vinculada/mensaje.
-  - El mensaje completo con botón "Copiar", y debajo un aviso fijo recordando adjuntar el PDF —
-    **el texto del mensaje en sí nunca ofrece el PDF como algo a mandar después** ("te lo hago
-    llegar en PDF"), siempre lo da por ya adjunto ("Te adjunto el presupuesto en PDF"), porque
-    Gabriel copia el texto y adjunta el PDF en el mismo envío, nunca por separado — ver
-    [[feedback_mensaje_whatsapp_asume_pdf_adjunto]].
-  - La `nota_interna` del propio presupuesto (reutilizada tal cual — mismo campo que ya edita
-    `DocumentoDetalleInline.tsx`, no una columna nueva), **de solo lectura por defecto**
-    (renderizada con `parsearTextoEnriquecido`, negrita/viñetas incluidas) — un botón "Modificar"
-    pide confirmación (`useConfirmar`, "el cambio se guarda de forma permanente") y solo entonces
-    cambia a modo edición con `EditorTexto` (el mismo editor WYSIWYG de negrita/viñetas ya usado en
-    Visitas), con botones Guardar/Cancelar.
-  - La visita técnica vinculada si existe (fecha/hora/estado/zona/dirección), una sección
-    "Relaciones" con enlace directo al presupuesto (mismo patrón que otras fichas), y los botones
-    "Marcar como enviado"/"Volver a pendiente"/"Quitar de pendientes".
-  - La tabla de la pestaña ganó columnas **Zona** (de la visita vinculada, con sufijo ES/FR) y
-    **Estado** (badge Enviado/Pendiente) — para esto la tabla dejó de filtrar solo los pendientes
-    (`queryKey` nueva `['presupuestos', 'mensajes-envio']`, separada a propósito de
-    `['presupuestos', 'pendientes-envio']` que sigue usando el badge/KPI — mismo motivo que el bug
-    de caché compartida de más arriba: no basta con las mismas columnas si el filtro de filas
-    también es distinto).
-- **Codificación MIME de los asuntos de email (`codificarCabeceraMime`) — avisos del CRM que caían en
-  spam** (2026-09-21): desde que los envíos automáticos salen por SMTP de Hostinger con `denomailer`
-  (2026-09-19), cualquier asunto con caracteres no ASCII (tildes, ñ, el guion largo "—", el punto medio
-  "·") lo codificaba la propia librería en Q-encoding con espacios sin codificar y, si la palabra
-  codificada pasaba de 74 caracteres, con un salto de línea en medio de la cabecera — el servidor daba
-  por terminadas las cabeceras ahí, From/To/Content-Type acababan dentro del cuerpo y Gmail mandaba el
-  mensaje a Spam con el cuerpo en crudo (hallazgo real de Gabriel: aviso interno "Visita agendada — Kepa
-  Etxeburua García · 2026-09-22 18:00", único aviso interno enviado desde el cambio a SMTP; los
-  "pendientes urgentes" diarios llegaban bien porque su asunto es ASCII puro). SPF/DKIM/DMARC del
-  dominio estaban correctos — no era reputación, era un mensaje malformado. Corregido en las 6 funciones
-  que envían por SMTP (`notificar-visita`, `alerta-diaria`, `documenso-webhook`, `enviar-resena-email`,
-  `agenda-diaria-ricardo`, `recordatorio-visita`, misma copia en cada una porque no pueden importarse
-  entre sí): `codificarCabeceraMime()` codifica asunto y nombre del remitente en RFC 2047 Base64 por
-  trozos de ≤ 45 bytes separados por espacio, y `denomailer` deja pasar tal cual lo que ya es ASCII.
-  **Regla**: cualquier función nueva que use `SMTPClient` debe pasar `subject` y el nombre del `from`
-  por esa misma función — nunca el texto con acentos directo.
-- **Auditoría profunda de la cadena contable + rediseño a `pagos_factura` (régimen de cobro real)**
-  (2026-09-08): auditoría con 5 subagentes en paralelo sobre Gastos↔asientos, Facturas↔asientos,
-  Asistente de IVA, declaración anual y verificación SQL directa contra producción — encontró
-  **`AC-2026-0021`** (acompte de Bea Vangheluwe, 15.707,59 €, ya cobrada) sin ningún asiento
-  contable: causa raíz real, no un caso aislado — tanto `FacturaForm.tsx` como `GastoForm.tsx`
-  disparaban el registro del asiento como una promesa "fire and forget" (sin `await`) justo antes
-  de cerrar el formulario, una carrera real entre cerrar/navegar y que la escritura terminase.
-  Corregido insertando sus 5 asientos retroactivos (creación + cobro, verificado que el libro sigue
-  cuadrando) y unificando `FacturaForm.tsx`/`GastoForm.tsx` en un único flujo `await`ado (crear y
-  editar ya no son dos ramas con lógica distinta — `rectificarAsientos` es un no-op si nunca hubo
-  asiento previo, así que es seguro llamarlo siempre).
-  **`asientosContables.ts` — apuntes con signo correcto:** nueva función `apunte()` que registra
-  cada línea en su lado natural (debe/haber) según el signo del importe, en vez de escribir
-  debe/haber negativos o simplemente omitir la línea — arregla de raíz el descuadre real de las
-  facturas rectificativas con IVA (la línea de TVA collectée se saltaba entera por un guard
-  `iva > 0` que fallaba con IVA negativo). `rectificarAsientos()` ya no recibe una fecha
-  aproximada del llamador — lee la fecha REAL de cada apunte que reversa, necesario ahora que un
-  mismo evento puede tener varios apuntes en fechas distintas (ver más abajo).
-  **Tabla `pagos_factura`** (un pago real = una fila, con su propia fecha e importe): reemplaza a
-  `facturas.monto_pagado`/`fecha_pago` como fuente de verdad de CUÁNDO entró cada cobro — esos dos
-  campos ahora son DERIVADOS (suma y última fecha de los pagos) y se recalculan en cada mutación,
-  se mantienen solo por compatibilidad con todo lo que ya los lee/ordena/filtra. Antes, una factura
-  cobrada en dos meses distintos (p. ej. 50 % en marzo, 50 % en abril) perdía la fecha del primer
-  cobro real: "Registrar pago" sobrescribía esos dos campos cada vez. `asientos_contables` ganó una
-  columna `pago_id` para poder reversar/regenerar UN pago concreto sin tocar los demás cobros de la
-  misma factura. `RegistrarPagoModal.tsx` es ahora un historial (lista de pagos + alta de uno nuevo
-  + baja de uno concreto con su propia reversa), no un formulario que sobrescribe un único importe.
-  **Papelera de facturas**: mover una factura de Francia a la papelera ahora reversa sus asientos
-  (creación + cobro de cada pago); restaurarla los regenera con los datos tal cual quedaron
-  guardados (recorriendo `pagos_factura`, no un único cobro acumulado) — antes una factura
-  papelera'd seguía contabilizada al 100 % en Libro Diario/Mayor/Résultat.
-  **Régimen de TVA — al cobro, no a la emisión** (confirmado por Gabriel: "la tva siempre se
-  declara al cobrarla nunca antes", sin *option pour les débits* presentada, que es además el
-  régimen legal por defecto para *prestations de services*): `AsistenteIvaPage.tsx` (CA3) calcula
-  ahora la base gravable de ventas por fecha real de PAGO (`pagos_factura`), no de emisión — una
-  factura sin cobrar no aparece en ninguna declaración hasta que se cobra, y un cobro parcial solo
-  aporta esa parte. Las facturas rectificativas (notas de crédito) siguen reconociéndose por fecha
-  de EMISIÓN a propósito (una nota de crédito no se "cobra", corrige la base ya declarada). El
-  compte de résultat/bilan de `useComptaFrancia.ts` (Liasse Fiscale) sigue en base DEVENGO desde
-  `asientos_contables` a propósito — el P&L francés usa devengo aunque la TVA se declare al cobro,
-  son cosas distintas en la práctica real francesa. Duplicación de la tasa estándar (20 %) entre
-  `asientosContables.ts` y `AsistenteIvaPage.tsx` corregida derivándola de `TIPOS_IVA` (`iva.ts`) en
-  vez de dos literales `0.2` independientes.
-  **Mismo rediseño propagado a todo lo que agrega ingresos por período** (mismo bug de fondo:
-  atribuir todo a la última fecha de pago tecleada): `ResultadoPage.tsx`, `DashboardContablePage.tsx`,
-  `LibroIngresosPage.tsx` (ahora una fila por pago real, no por factura), `DashboardGeneralPage.tsx`
-  ("Ingresos Francia/España (período)") y el gráfico de ingresos/gastos de la Home (`InicioPage.tsx`)
-  migrados a `pagos_factura`. `RentabilidadPage.tsx` y los KPI "históricos" (sin corte de período,
-  en `DashboardGeneralPage.tsx`/`InicioPage.tsx`) no necesitaban cambio — `monto_pagado` acumulado
-  sigue siendo exacto cuando no se corta por fecha. El IS (`useResultadoEjercicio.ts`, usado por
-  `TabIS.tsx`/`TabSalarioDividendos.tsx`) tampoco — ya calculaba en devengo puro por `fecha_factura`
-  (nunca leyó `fecha_pago`/`monto_pagado`), consistente con que el IS francés se calcula sobre
-  resultado contable, no sobre caja; su divergencia con `useComptaFrancia` es preexistente y ya
-  estaba documentada en la propia FAQ de `TabLiasseFiscale.tsx`.
-  **Conciliación bancaria** (`VincularFacturaModal.tsx`, hallazgo CRÍTICO — un cobro conciliado por
-  banco, la vía más fiable de todas, quedaba invisible para Libro de Ingresos/Resultado/Asistente
-  de IVA porque sobrescribía `facturas.monto_pagado` directamente sin pasar por `pagos_factura`):
-  ahora inserta su propio pago con `creado_por: 'Conciliación bancaria (OFX)'`. `movimientos_banco`
-  ganó una columna `pago_id` para que "Deshacer" en `BancoPage.tsx` reverse el pago concreto (antes
-  solo desmarcaba el movimiento sin tocar nada del lado de la factura, limitación documentada y
-  ahora cerrada).
-  **Duplicado sin corregir encontrado y unificado**: `DocumentoDetalleInline.tsx` tenía su PROPIA
-  copia de "Quitar registro de pago", independiente de `FacturasPage.tsx` y sin ninguna de estas
-  correcciones — prueba viva de que esta lógica estaba duplicada en dos sitios. Extraída a
-  `src/lib/pagosFactura.ts` (`rectificarAsientosFacturaSiHaceFalta`, `vaciarPagosFactura`), única
-  implementación reutilizada por ambos.
-  **Inmovilizado enlazado automáticamente** (antes solo un aviso KPI "Inmovilizado sin vincular"):
-  `GastoForm.tsx` muestra un campo "Duración de amortización" cuando la cuenta elegida es del grupo
-  Immobilisations, y al guardar da de alta (o mantiene sincronizado si ya existía) el activo en
-  `inmovilizado` en el mismo paso — cierra el hallazgo real de que comprar un activo como Gasto
-  normal nunca se enlazaba con el bilan/Liasse Fiscale (que solo leen la tabla `inmovilizado`,
-  nunca las cuentas 20/21/23 del libro diario).
-  Backfill único sobre datos reales: `pagos_factura` empezaba vacía, así que se migraron las 2
-  únicas facturas con `monto_pagado` ya registrado (incluida `AC-2026-0020`, `estructura_anterior`,
-  sin generar asiento nuevo — su ledger ya estaba correctamente reversado a neto cero) y se vinculó
-  el `pago_id` a los asientos de `AC-2026-0021` insertados en esta misma ronda.
-- **Petición de reseña automática al cerrar una obra** (Edge Function `resena-automatica`, cron
-  `resena-automatica-diaria` a las 07:00 UTC, 2026-09-24): sustituye el paso manual del banner de
-  Inicio para el caso normal. Cada mañana (1) envía las peticiones programadas la víspera llamando a
-  `enviar-resena-email` (misma plantilla, mismo enlace medible, misma marca `resena_enviado_en`), y
-  (2) programa las nuevas: facturas normales cobradas hace exactamente `resenas.diasEspera` días
-  (**5**, decisión de Gabriel — antes 3; el banner y la campana usan el mismo valor), con email de
-  cliente y sin reseña pedida. El envío real siempre espera a la ejecución del día siguiente: esas
-  24 h son el margen para cancelarlo — la campana avisa "Reseña automática programada para X" con
-  enlace a la factura, y la ficha de la factura tiene "Cancelar reseña automática" en el menú.
-  Columnas nuevas `facturas.resena_auto_estado` (`programada`/`enviada`/`cancelada`/`revisar`) y
-  `resena_auto_programada_en`. **No programa** (queda en `revisar`, aviso urgente en la campana) si
-  la obra tiene una factura rectificativa posterior o notas de cliente no de sistema en los últimos
-  7 días — ahí decide Gabriel a mano desde el banner. Las facturas cobradas antes del 2026-09-24
-  no entran (ventana de 3 días sobre `fecha_pago`), siguen solo por el banner. El mensaje de
-  cortesía a los 6 meses sigue siendo manual a propósito. Verificado con una ejecución real
-  (200, sin candidatas ese día) — el primer envío real todavía no ha ocurrido.
-- **Teléfonos siempre en formato internacional** (2026-09-25, petición de Gabriel): `formatearTelefonoVisual()`
-  (`clientes/types.ts`) devuelve ahora `+34 659 88 47 06` / `+33 6 87 52 40 12` en vez del formato
-  nacional sin prefijo que tenía desde el 2026-09-15. Lo usan la ficha/lista de clientes, el buscador,
-  la descripción del evento de Google Calendar y (copia propia, no puede importar) el aviso al equipo de
-  `notificar-visita`. **Un número de 9 dígitos sin prefijo es ambiguo y nunca se adivina** — ni siquiera
-  por el país de la visita: el cliente puede ser español, con obra en Francia y móvil francés (caso real,
-  Ricardo no conseguía llamarle desde su móvil español). Por eso `VisitaForm.tsx` exige el prefijo al
-  guardar (`tieneCodigoPais`, error "Añade el prefijo del país: +34 o +33") y guarda `visitas.telefono`
-  ya formateado; al editar una visita antigua sin prefijo lo pide una vez. `normalizarTelefono()` (últimos
-  9 dígitos) no cambia, así que el formato nuevo cruza igual con los datos viejos. Solo afecta a visitas
-  creadas/editadas desde ahora; los eventos de Calendar ya existentes no se tocan.
-- **Visitas para el mismo día** (2026-09-25): `fechaMinima` de `VisitaForm.tsx` era "mañana" desde el
-  commit inicial (sin decisión documentada) e impedía registrar una visita cerrada por WhatsApp para
-  hoy mismo (caso real). Ahora la fecha mínima es hoy.
-- **App instalable en el móvil con acciones rápidas** (`/rapido`, `src/modules/rapido/RapidoPage.tsx`,
-  2026-09-25, petición de Gabriel): el CRM ya tenía manifest PWA; ahora `start_url` apunta a `/crm/rapido`
-  y hay `shortcuts` (mantener pulsado el icono en Android) a `?accion=km|visitas|legal`. La pantalla es
-  móvil-first con tres cosas y nada más: **Datos legales** (fr/es de `empresa_config`, cada dato se copia
-  con un toque; se guarda una copia en `localStorage` para verlos sin cobertura), **Registrar
-  kilometraje** (geolocalización del móvil → dirección por Geocoding de Google → km ida y vuelta con
-  `calcularKmIdaYVuelta` → si está a ≤ 300 m de una visita de hoy se enlaza a ella → inserta el mismo
-  gasto "pendiente de revisar" que el cierre automático de visitas, vía `insertarGastoKilometricoPendiente`
-  en `gastoKilometrico.ts`, sin asiento contable hasta confirmarlo en Gastos) y **Visitas pendientes**
-  (hoy y próximas, con enlace a Maps, `tel:` y ficha). Entrada "Acciones rápidas" en el Sidebar bajo
-  Inicio. `public/sw.js` es un service worker mínimo (red primero para el HTML, caché primero para
-  `assets/` e `icons/`, nada de Supabase/Google) registrado en `main.tsx` solo en producción — sin él la
-  app instalada no abría sin cobertura. **En el teléfono la sesión ya no caduca a medianoche**
-  (2026-09-30, decisión de Gabriel: iniciar sesión una vez y no volver a pedirla): `esTelefono()` en
-  `src/lib/sesionTelefono.ts` (pantalla táctil con lado corto < 768 px — la pantalla física, no el ancho
-  de la ventana) desactiva el cierre de `App.tsx`. El ordenador sigue cerrando la sesión a medianoche. En
-  el teléfono dura hasta cerrarla a mano, cambiar la contraseña o borrar los datos de la app.
-  **Desbloqueo con huella** (mismo día, `src/lib/bloqueoHuella.ts`, `PantallaBloqueo.tsx`,
-  `rapido/AjusteHuella.tsx`): opcional, se activa desde `/rapido` (aviso "¿Activar desbloqueo con huella?" y
-  línea al pie para quitarlo). Con ella activada, `App.tsx` muestra `PantallaBloqueo` al abrir la app y al
-  volver tras más de 5 minutos en segundo plano; tras un login con contraseña no se pide. WebAuthn con el
-  autenticador del móvil (`userVerification: 'required'`), solo en el cliente — es un candado local contra
-  quien coja el móvil desbloqueado, no una verificación del servidor. "Entrar con contraseña" hace
-  `signOut({ scope: 'local' })` (funciona sin red) y lleva al login. Sin probar todavía en un móvil real
-  ni el permiso de ubicación ni la instalación; verificado solo tipado/lint/build.
-  **Ampliación del mismo día:** en móvil (ancho < 768 px, `useEsMobil`) la pantalla principal del CRM ES
-  `/rapido`: `InicioSegunDispositivo` en `App.tsx` redirige `/` → `/rapido` salvo que se haya pulsado
-  "Ir al CRM completo" (marca de `sessionStorage`, `src/lib/crmCompletoMovil.ts`, que se borra al volver a
-  `/rapido` y muere al cerrar la app). `/rapido` está fuera de `AppLayout` a propósito — sin menú lateral
-  ni barra superior, con su propia cabecera y el botón "Ir al CRM completo" al pie. En escritorio `/` sigue
-  siendo la Home de siempre y la entrada "Acciones rápidas" del menú lateral no se muestra (solo
-  aparece en móvil, petición de Gabriel 2026-09-25).
-  **Selector de país + reformateo en vivo** (mismo día): `TelefonoInput.tsx` (selector +34/+33 y
-  número) sustituye a los tres `<Input type="tel">` de `VisitaForm.tsx`. Con el país elegido, lo tecleado
-  se agrupa al momento (`formatearNucleoTelefono`, Francia 1-2-2-2-2 quitando el 0 nacional, España
-  3-2-2-2) y se guarda ya en internacional (`telefonoInternacional`); pegar un número con prefijo coloca
-  el selector solo. El selector arranca vacío a propósito (no se deduce del país de la obra) y la
-  validación de guardado sigue pidiendo el prefijo si no se eligió.
-  **Dos acciones rápidas más** (mismo día, `seccionesMedia.tsx`): **Foto de ticket** (cámara → imagen
-  optimizada al bucket privado `justificantes` con la misma convención de path que `GastoForm.tsx` → gasto
-  `estado_gasto = 'pendiente'` sin importe/cuenta/país, con el justificante adjunto y una nota opcional en
-  la descripción; se completa y confirma desde Gastos, sin asiento hasta entonces — ojo, el filtro
-  "Pendientes de revisar" de Gastos y el aviso diario los llaman "kilometraje" aunque ya no lo sean todos) y
-  **Fotos de obra** (mismas obras que el desplegable de `/galeria` vía `cargarObrasDisponibles`, ficha creada
-  al vuelo con `abrirOCrearFichaGaleria`, categoría antes/durante/después/detalle, mismo bucket público
-  `galeria`, máximo 20 por obra). Atajo de icono nuevo "Foto de ticket" en el manifest.
-- **Sincronización bancaria automática con Enable Banking** (Edge Function `banco-sync`, tabla
-  `banco_conexiones`, cron `banco-sync-diario` a las 05:30 UTC, 2026-09-25, petición de Gabriel): sustituye
-  a la importación manual OFX como vía principal (el OFX sigue disponible). Se conecta desde
-  Contabilidad → Movimientos bancarios (`ConexionBancoPanel.tsx`): elegir banco → autorizar en la web del
-  banco → vuelve a `/crm/contabilidad/banco?code=&state=` y se guarda la sesión. Cada sincronización
-  descarga solo movimientos contabilizados (`BOOK`), deduplica por `fitid` (`eb:<cuenta>:<entry_reference>`)
-  y guarda `origen = 'sincronizacion'` y `contraparte`. **Pagos** (débitos, en la Edge Function): si hay un
-  único gasto con el mismo total en [-10, +3] días sin movimiento enlazado, se enlaza a ese; si no hay
-  ninguno, se crea un gasto `estado_gasto = 'pendiente'` (Francia, EXENTO, sin cuenta, "revisar cuenta e
-  IVA") que se confirma desde Gastos igual que el kilometraje — nunca asiento contable hasta confirmarlo;
-  con varios candidatos el movimiento queda Pendiente. **Cobros** (créditos, en el frontend, porque el
-  asiento de cobro solo existe allí): `conciliarCobrosAutomaticos()` en `src/lib/conciliacionBancaria.ts`
-  vincula el cobro a su factura solo si exactamente una tiene ese importe PENDIENTE al céntimo (nunca
-  rectificativas ni `estructura_anterior`); se ejecuta al sincronizar a mano y una vez por sesión en
-  `AppLayout.tsx` (lo que descargó el cron de madrugada se concilia al abrir el CRM). La lógica del pago
-  (pagos_factura + asiento) es la misma función que usa el vínculo manual de `VincularFacturaModal.tsx`.
-  Rechazar/eliminar en Gastos un gasto enlazado suelta antes su movimiento (`Ignorado`/`Pendiente`) — antes
-  la FK `movimientos_banco.gasto_id` impedía borrarlo. **Pendiente de Gabriel para que funcione**: crear la
-  aplicación en enablebanking.com (producción, modo restringido vinculando la cuenta propia), registrar
-  `https://ordonezrenov.com/crm/contabilidad/banco` como redirect URL y guardar `ENABLEBANKING_APP_ID` y
-  `ENABLEBANKING_PRIVATE_KEY` (el .pem, PKCS#8) en Supabase → Edge Functions → Secrets. **Sin probar con el
-  banco real**: no está confirmado que Enable Banking cubra la banca profesional de Crédit Agricole
-  Pyrénées Gascogne (el selector lista los bancos disponibles). El consentimiento caduca a los ≤ 180 días y
-  la pantalla pide reconectar.
-- **Orden de las tablas con queryKey compartida** (2026-09-25, hallazgo real de Gabriel en Gastos: los
-  gastos nuevos salían al final): la Home carga `['gastos']` sin `.order()` y Tanstack Query reutiliza esa
-  caché en Gastos, así que el `.order()` de la propia pantalla no se aplicaba. Mismo bug que ya se corrigió
-  en Facturas/Presupuestos. Ahora el orden se aplica en pantalla (no en el queryFn) en Gastos, Visitas,
-  Libro diario, Inmovilizado, Proveedores y Clientes (`agruparClientes`). Regla: una tabla cuya queryKey la
-  compartan otras pantallas debe ordenar en un `useMemo`, nunca fiarse del `.order()` del queryFn.
-- **Auditoría de pantallas en blanco y lote de arreglos** (2026-09-26, tras el hallazgo real de Gabriel: la
-  notificación de gastos dejaba el CRM en blanco). Cambios:
-  - Rutas: la notificación de kilometraje apuntaba a `/finanzas/gastos` (nunca existió; Gastos vive en
-    `/contabilidad/gastos`) y hay una ruta comodín `*` → Inicio en `App.tsx`. `/rapido` (fuera de `AppLayout`)
-    tiene ahora su propio `Suspense` + `ErrorBoundary`, y Sidebar/Topbar/BuscadorGlobal van envueltos en
-    `ErrorBoundary` — antes un error ahí o un fallo de carga tras un despliegue dejaba toda la app en blanco.
-    `public/.htaccess` sirve `index.html` con `Cache-Control: no-cache` (el navegador seguía usando la versión
-    anterior del CRM tras desplegar).
-  - Cachés compartidas: Dashboard usaba `['proyectos','todos']` con solo 2 columnas y rompía Planning de obra
-    ("Cannot read properties of undefined") al entrar después — ahora `['proyectos','resumen-dashboard']`.
-    Igual con `['empresa_config']` en `SolicitudDetalle.tsx` y el select de solicitudes de las notificaciones
-    (ahora `SELECT_SOLICITUDES`, con el presupuesto vinculado).
-  - Fechas: `src/lib/fechas.ts` tiene `hoyLocalIso`/`isoLocal`/`isoHaceDias`/`sumarDiasIso`/`diasEntreIso`/
-    `opcionesPlazoConActual`. `FacturaForm` restaba un día al vencimiento ("7 días" guardaba 6 y el selector
-    salía vacío; "El mismo día" guardaba el día anterior — 6 facturas antiguas con 6 días se dejaron así por
-    decisión de Gabriel). Los selectores de vencimiento/validez muestran siempre el plazo real aunque no sea
-    una de las opciones. "Hoy" en hora local (no UTC) en facturas, pagos, gastos, acomptes, asientos,
-    notificaciones, avisos, banner de cierre y KPIs de visitas.
-  - Importes: formato "12 234,23 €" en todo el CRM (`formatearPrecio`, `formatearPrecioEntero`, y
-    `formatearMiles` para ejes de gráficos) — ~145 `toFixed(2)} €` sustituidos. Regla: nunca `toFixed` + "€"
-    para mostrar un importe.
-  - Acomptes: referencia `AC-0N` (nº de acompte del presupuesto) y tipo de servicio (`Prestations de services
-    BIC` / `Prestación de servicios`) prerellenados en `CrearAcompteModal.tsx`.
-  - Estado de cobro del presupuesto (`presupuestos/estadoCobro.ts`, calculado, no guardado): Aceptado →
-    "Primer pago recibido" → "Pagado" en la lista y la vista del presupuesto, a partir de sus facturas.
-  - Documenso: Edge Function `documenso-descargar` (PDF firmado y certificado de firma vía
-    `/envelope/{id}/certificate/download`, con caché en el bucket `presupuestos-firmados`), botones en la vista
-    del presupuesto y en su menú. P-2026-0060 se firmó en la cuenta antigua de app.documenso.com y ya no se
-    puede recuperar.
-  - Visitas creadas directamente como "Realizada" generan su gasto de kilometraje; el borrado masivo de
-    visitas avisa de los documentos activos (como el individual); el importe del kilometraje en `/rapido`
-    se muestra en grande.
-  - Edge Functions: `automatizaciones-crm` interpreta la hora de la visita en Europe/Paris (antes UTC, 2 h
-    tarde en verano); comprobaciones anti-duplicados que ignoraban el error corregidas en
-    `automatizaciones-crm`, `revisar-gmail`, `documenso-webhook` y `registrarEventoFunnel`.
-  - La Supabase CLI del equipo está autenticada y enlazada: `npx supabase functions deploy <nombre>
-    --project-ref mhbicdrquinlwhasrvgo --use-api` despliega desde el fichero sin transcribirlo al MCP.
-- **Sincronización bancaria con open-banking.io — preparada, SIN activar** (2026-09-26, decisión de
-  Gabriel: "prepara todo pero de momento no lo haremos"). El modo gratuito de Enable Banking excluye cuentas
-  de empresa (la cuenta de Crédit Agricole está a nombre de la EURL, aunque sea una cuenta "normal"), así
-  que el proveedor elegido es open-banking.io (Tatic ApS, Dinamarca, revendedor de Enable Banking, 3 €/mes,
-  admite empresas y lista "Crédit Agricole Pyrénées Gascogne" en beta). `banco-sync` tiene los dos
-  proveedores: usa open-banking.io si existe el secreto `OPENBANKING_IO_CREDENTIALS` (el contenido entero
-  del `credentials.json` exportado desde su app: `apiBaseUrl`, `apiKey`, `encryptionKey.privateKey`), si no
-  Enable Banking, y si no ninguno (estado actual: `configurado:false`, el cron no hace nada). Con
-  open-banking.io la cuenta se conecta y se renueva (~90 días) en su web; el CRM solo sincroniza:
-  `POST /api/sync` (uid de cada cuenta descifrado en local) + `GET /api/accounts` y
-  `/api/accounts/{id}/transactions`. Todos los datos llegan cifrados (ECDH P-256 → HKDF-SHA256 →
-  AES-256-GCM, versión 0x01, info `bank.core.ci/zk/v1`, salt de 32 ceros) — `descifrarObio` verificado
-  con una prueba de ida y vuelta contra la especificación de su cliente oficial
-  (github.com/open-banking-io/clients). fitid `obio:<id>`; conexiones con `proveedor='openbanking_io'`.
-  "Sincronizar ahora" reenvía IP/navegador (`presente: true`) porque algunos bancos exigen al titular
-  presente. **Sin probar contra la API real** (no hay cuenta): la primera sincronización tras activarlo
-  hay que revisarla.
-- **Todos los gastos van a Francia** (2026-09-26, Gabriel: los registra siempre con la cuenta y el nº de TVA
-  intracomunitario de la EURL, aunque el gasto sea en España). `GastoForm.tsx` ya no tiene selector de país
-  (fijo "Francia — EURL", tipo por defecto TVA 20 %), el proveedor ya no cambia el país, un duplicado nace en
-  Francia y la foto de ticket de `/rapido` también. Los gastos antiguos registrados como España conservan su
-  país al editarse (no se cambia la contabilidad en silencio). Nota en el formulario: el IVA español de un
-  ticket de España (p. ej. gasolineras, que lo cobran siempre aunque se dé el nº de TVA intra — confirmado
-  por Gabriel) sí se paga pero no es deducible en la CA3 francesa: se registra «Exento» con el total pagado
-  (en gastos «Exento» significa «sin TVA francesa deducible»; el IVA pagado queda como mayor coste), o
-  «Intracomunitaria» solo si el proveedor facturó sin IVA con el nº de TVA intra de la EURL. Los gastos automáticos (kilometraje,
-  banco) ya se creaban en Francia.
-- **`/rapido` sin conexión** (2026-09-28, petición de Gabriel): kilometraje, foto de ticket y fotos de obra
-  hechos sin cobertura se guardan en el móvil (IndexedDB, `src/modules/rapido/colaOffline.ts`) y se envían
-  solos al volver la red con las MISMAS funciones que el envío directo (`envios.ts` — la cola no tiene lógica
-  de negocio propia). El km guarda coordenadas + fecha del momento; dirección y km se calculan al enviarse.
-  Visitas pendientes y obras de la galería se muestran desde la última copia guardada (`copiaLocal.ts`).
-  `AvisoCola.tsx` (cabecera de `/rapido`) muestra "Sin conexión · N pendientes", "Enviar ahora", errores por
-  envío y "Descartar". La cola solo se procesa con `/rapido` abierta. `useAuth.ts`: sin red y con el token
-  caducado, `getSession()` devuelve null y salía el login — ahora usa la sesión guardada **solo si es de hoy**
-  (`crm_sesion_fecha`), para no saltarse el cierre a medianoche; tras medianoche sin red sigue saliendo el
-  login — salvo en el teléfono (2026-09-30), donde no hay cierre a medianoche y vale la sesión guardada de
-  cualquier día. Sin probar todavía en un móvil real.
-- **Datos legales obligatorios en Gastos y desglose del Asistente de IVA** (2026-09-29, petición de Gabriel):
-  `validarGasto()` (`finanzas/gastos/validarGasto.ts`, con tests) se aplica a todo gasto que acaba `pagado`
-  (nuevo, editado o confirmado): fecha, cuenta, importe > 0, proveedor y justificante siempre; nº de factura
-  del proveedor y su SIRET/nº TVA/NIF (campo `identificador` de su ficha) solo si pasa de 150 € HT o es
-  intracomunitario/importación (umbral francés de factura simplificada, decisión de Gabriel). Kilometraje y
-  amortizaciones (681) solo piden fecha, cuenta e importe. Un gasto pendiente puede guardarse incompleto
-  (no se contabiliza). "Registrar pago" de un pendiente que no es de kilometraje (ticket de `/rapido`, pago
-  detectado por el banco) ya no lo confirma directamente: abre `GastoForm` con `confirmarPago`, que valida
-  y, al guardar, lo pasa a pagado y genera su asiento. En el Asistente de IVA, las líneas con datos (A1, B2,
-  A4, E2, 08, 9B, 17, 19, 20, 24) se despliegan al pulsarlas con los cobros/rectificativas (enlace a la
-  factura) o gastos que las componen; la suma del desglose es el total de la línea. El Asistente ya no lee
-  gastos `pendiente` (no están contabilizados). La pantalla "Iniciar planning" usa ahora las zonas de
-  Configuración en vez de una lista fija sin Biarritz/Ciboure/Biriatou/Guéthary.
-- **Auditoría de contabilidad y fiscalidad y arreglos** (2026-09-29, 4 revisiones en paralelo; Gabriel es su propio
-  gestor y el CRM es la contabilidad oficial de la EURL). Cambios de criterio contable (todos con tests en
-  `asientosContables.test.ts`, `calculos.test.ts`, `fec.test.ts`):
-  - **Acomptes → 4191** (anticipos recibidos), no 706: la venta entra con la factura final, cuya línea `ACOMPTE`
-    salda 4191. **TVA sur encaissements en el libro**: la TVA de una factura queda en 44574 al emitirla y pasa a
-    44571 con cada cobro (`tvaDeCobro`); las rectificativas van directas a 44571. **Kilometraje → 455** (cuenta
-    corriente del gérant), no 512. **Amortizaciones → 28xx del activo** (`cuentaAmortizacionDe`), no 2801. Los
-    asientos ya existentes se reclasificaron por SQL el mismo día (el libro sigue cuadrando). Consecuencia: hasta
-    que se emitan las facturas finales, el résultat del libro solo recoge 550 € de ventas y los gastos de obra —
-    al cierre hará falta valorar las obras en curso (en-cours) si siguen abiertas.
-  - **Anulación por saldo neto** (`construirAsientosRectificacionNeta`): `rectificarAsientos` ya no reversa "el
-    último lote" (guardar AC-2026-0020 volvía a contabilizar 15.707,59 €) sino el neto de todo el histórico por
-    (pago, cuenta, fecha). `recontabilizarFactura` (`pagosFactura.ts`) regenera emisión y cobros juntos al guardar
-    una factura y al restaurarla de la papelera. Las facturas de Francia de la EURL ya **no pueden ir a la
-    papelera** (`motivoNoPapeleraFactura`): se anulan con rectificativa. El estado de cobro es solo lectura en
-    `FacturaForm` (sale de los pagos); `RegistrarPagoModal` no admite pagos por encima de lo pendiente; la
-    conciliación bancaria "reserva" el movimiento antes de crear el pago (evita cobros duplicados).
-  - **Libro diario/mayor**: `useAsientosContables` carga todo por páginas (antes límite de 1.000 filas); el mayor
-    y el CSV de Edifiscale van por ejercicio (clases 6/7 del ejercicio, balance acumulado al cierre) y el CSV
-    exporta **saldos** como el modelo de Edifiscale. **Export FEC** (`src/lib/fec.ts`, botón en Libro diario):
-    18 columnas, ISO 8859-15, `SIRENFECAAAAMMJJ.txt`. Aviso en Libro diario de documentos sin asiento.
-  - **Fiscalidad desde el libro**: `useResultadoEjercicio` y `useEvolucionAcumulada` calculan desde
-    `asientos_contables` (sin acomptes, estructura_anterior, inmovilizado comprado ni gastos pendientes).
-    `useLiasse` (liasse y cierre) calcula el IS sobre el résultat del libro — la liasse ya cuadra consigo
-    misma — y avisa si falta registrar rémunération/cotisations (Gastos 641/646). Bilan desde el libro (411,
-    crédito/deuda de TVA, 4191, 455); la reserva legal ya no se suma dos veces. `gerant_config.remuneracion_desde`
-    = 2026-10-01 (decisión de Gabriel: cobra desde octubre). TNS con la **assiette única** real (revenu brut =
-    rémunération + cotisations, −26 %). Plazo de la liasse = 2º día hábil tras el 1 de mayo + 15 días (19/05/2027);
-    renta del gérant en zona 3 (≈4 de junio). "Salario vs Dividendos" proyecta el beneficio al ejercicio completo.
-  - **TVA (CA3)**: el último día del mes ya entra (antes se perdía por UTC); la base y la TVA de B2/A4 van dentro de
-    la línea 08; las rectificativas van en B5 y línea 21 (nunca en negativo); al declarar se guarda la CA3
-    (`declaraciones_iva.datos`) y se avisa si luego cambia. Condiciones generales FR: nuevo artículo 18 con la
-    certificación del cliente para el 10 % (obligatoria desde 2025, sin cerfa) y la factura lo recuerda.
-    Decisión de Gabriel: los tickets españoles con IVA se siguen registrando con TVA 20 % (contra la advertencia
-    de la auditoría: el IVA español no es deducible en la CA3 francesa).
-  - **Pantallas**: resultados sin IVA en Dashboard contable/general y Rentabilidad; "Tipo de obra más rentable"
-    por lo facturado (no por presupuestos aceptados); previsión de tesorería sin contar dos veces lo facturado;
-    Facturas muestra "Facturado" (no "Ingresos") y sin estructura_anterior; la tarjeta de IVA de Inicio es de un
-    solo país y por cobro; los gastos pendientes no cuentan en ningún total. La purga RGPD **ya no borra gastos ni
-    justificantes** (se conservan 10 años): los desvincula de la visita y anonimiza la descripción del kilometraje.
-- **Avisos de respuestas de clientes solo con la visita abierta** (2026-09-30, petición de Gabriel): la
-  campana (`useNotificaciones.ts`) ya no avisa de "Respuesta de cliente a revisar" (presupuestos) ni de
-  "Respuesta de cliente a solicitud" si la visita vinculada está Realizada/Cancelada, ni si el presupuesto ya
-  está Aceptado/Rechazado — salían siempre los mismos 13 avisos, y su vista en Solicitudes ya no existe desde
-  el 2026-09-16. El select de `['presupuestos', 'respuestas-pendientes']` vive ahora en
-  `SELECT_RESPUESTAS_PRESUPUESTO` (`solicitudes/types.ts`), compartido por Sidebar y notificaciones.
-- **Auditoría completa del CRM y arreglos** (2026-10-01, informe en `docs/auditorias/2026-10-01-auditoria-completa.md`).
-  Reglas nuevas que cualquier cambio futuro tiene que respetar:
-  - **Pagos de facturas**: toda escritura pasa por `src/lib/pagosFactura.ts` (`registrarPagoFactura`,
-    `anularPagoFactura`, `vaciarPagosFactura`, `recalcularCobroFactura`). Un pago nunca se borra: se anula
-    (`pagos_factura.anulado_en`) y todas las lecturas filtran `.is('anulado_en', null)`. El pago y su asiento van
-    juntos (si el asiento falla, el pago se anula). Las rectificativas admiten reembolsos (pagos negativos) y su
-    estado es `Aplicada`/`Reembolsada`, nunca pendiente de cobro.
-  - **Numeración de facturas**: la asigna la base de datos en el INSERT (trigger `asignar_numero_factura`), con series
-    por emisor (Francia `F`/`AC`/`R`, España `FE`/`ACE`/`RE`), salta números ocupados y exige orden cronológico.
-    Nunca generar el número en el cliente. **Una factura numerada no se edita** (trigger `proteger_factura_emitida`):
-    importes, fecha, IVA, país y tipo solo se corrigen con rectificativa; en el formulario solo son editables título,
-    contacto, vencimiento, método de pago y nota.
-  - **Vencidas**: el cron `marcar-facturas-vencidas` (05:00 UTC) y `estadoCobroDePagos` las marcan; antes no había
-    nada que lo hiciera.
-  - **Libro diario**: además de RLS, permisos revocados y trigger `libro_inalterable` (ni UPDATE, ni DELETE, ni
-    TRUNCATE, tampoco con `service_role`). Para corregir: otro asiento. **Operaciones diversas** (OD,
-    `/contabilidad/operaciones`, `documento_tipo = 'operacion'`) para lo que no sale de factura/gasto/cobro: cierre
-    (obras en curso 335/7133, CCA 486, IS 695/444), liquidación y pago de TVA, cuenta del socio, reparto del
-    resultado. Se anulan con su reversa fechada hoy.
-  - **Bloqueo de periodo** (`empresa_config.fecha_bloqueo_contable`, triggers `bloqueo_*`): hasta esa fecha no se
-    puede crear, cambiar ni anular nada con efecto contable (asientos, gastos pagados, cobros, facturas nuevas). Se
-    fija sola al marcar una CA3 como declarada (fin de ese mes) y al aprobar las cuentas de un ejercicio (31/12).
-  - **Liasse y cierre**: el compte de résultat suma las clases 6 y 7 completas (sin 695-699); el pasivo sale del
-    libro (101, 106, report à nouveau = resultado de ejercicios anteriores ± 110/119, 444, 457); se imputan los
-    déficits anteriores (art. 209-I CGI) y se avisa de capitaux propres < ½ capital (L223-42). El acta de
-    aprobación solo se genera en Cierre de ejercicio (registra el reparto a la reserva legal como OD 110/106 y cierra
-    el ejercicio).
-  - **Acomptes de la estructura anterior**: en la factura final van en una línea `ACOMPTE_ANT` que reduce la venta
-    (706), no 4191. Las rectificativas reparten su TVA entre 44571 y 44574 según lo cobrado de la original
-    (`fraccion_tva_exigible`, fijada al emitirla) y la CA3 solo regulariza esa parte.
-  - **Acceso solo del equipo**: todas las políticas RLS y de Storage exigen `es_miembro_equipo()` (estar en
-    `usuarios_equipo`), y las Edge Functions usan `_shared/autorizacion.ts` (misma comprobación). Las Edge Functions
-    ya pueden importar de `supabase/functions/_shared/` (despliegue por CLI: `npx supabase functions deploy <fn>
-    --project-ref mhbicdrquinlwhasrvgo --use-api`, `documenso-webhook` con `--no-verify-jwt`).
-  - **Tanstack Query**: `queryClient.ts` avisa con un toast de cualquier lectura que falle (`meta: { silenciosa:
-    true }` para excluir una) y las mutaciones usan `networkMode: 'always'` (sin red fallan enseguida o caen en la
-    cola de `/rapido`, en vez de quedarse "Guardando…").
-  - **Teléfonos**: `visitas.telefono_digitos` (columna generada, últimos 9 dígitos) para buscar por teléfono sin
-    depender del formato. Nunca `ilike`/`eq` sobre `telefono` para cruzar clientes.
-  - **Estado de una visita**: siempre con `cambiarEstadoVisita()` (`visitas/cambiarEstadoVisita.ts`): nota, Calendar
-    (cancelar borra el evento) y kilometraje. Mandar visitas a la papelera borra su evento (`retirarEventosDeVisitas`)
-    y restaurarlas lo recrea.
-  - **Sesión**: `signOut({ scope: 'local' })` por defecto — el cierre de medianoche del ordenador ya no cierra la del
-    teléfono. "Cerrar sesión en todos los dispositivos" está en Perfil.
-  - **Pipeline**: solo la factura final (tipo normal) cobrada da la obra por "Finalizado"; un acompte no.
-  - **Migraciones**: `supabase/migrations/README.md` lista las 64 que existen en producción sin fichero en el repo;
-    toda migración nueva se guarda también aquí con la versión de producción.
-- **Formulario de ordonezfachadas.com → Solicitudes** (Edge Function `solicitud-web`, 2026-10-02): función
-  pública (`verify_jwt: false`, desplegar con `--no-verify-jwt`) que recibe el formulario por pasos de la web
-  de Ordoñez Fachadas, crea la solicitud con `fuente = 'ordonezfachadas'` (etiqueta «Ordoñez Fachadas (web)»),
-  `tipo_solicitud = 'visita'`, municipio y plazo en el comentario, registra `solicitud_entrada` en el embudo y
-  avisa por email a reformasordonezeus@gmail.com (el aviso nunca hace fallar la solicitud). Defensas: CORS y
-  `Origin` solo de ordonezfachadas.com, campo trampa `web`, un envío por teléfono cada 10 minutos. El código de
-  la web vive fuera de este repo (`negocio/equipo-marketing/webs-filiales/ordonezfachadas/sitio/`, git propio).
-- **Traducción interna de presupuestos siempre al día** (2026-10-05, petición de Gabriel: la de P-2026-0057
-  se quedó con 11 de sus 14 líneas y Ricardo necesitaba la versión española en obra). `traduccion` guarda
-  ahora `fuente` (el texto original del que se tradujo: designación/descripción de cada línea, nota y
-  conceptos del plan de pago). `traduccionDesactualizada()` (`presupuestos/traduccion.ts`, con tests) marca
-  la traducción como desactualizada si cambia el número de líneas o de plazos, una referencia, cantidad,
-  precio o importe del plan, o —si hay `fuente`— cualquier texto traducible; las traducciones anteriores no
-  tienen `fuente` y en ellas solo se detecta lo estructural. Al guardar a mano un presupuesto de Francia en
-  `PresupuestoForm.tsx` se llama a la Edge Function `traducir-presupuesto` (API de Anthropic) si no había
-  traducción o cambió lo traducido — best-effort, un fallo no impide guardar. Los cambios hechos por Claude o
-  por el agente `creador-presupuestos` regeneran la traducción ellos mismos por SQL (sin gastar API), con el
-  bloque `fuente` documentado en el agente.
-- **Auditoría de fiscalidad y primeros arreglos** (2026-10-09, informe en `docs/auditorias/2026-10-09-auditoria-fiscalidad.md`;
-  el resto de hallazgos sigue pendiente, ver el orden propuesto al final del informe):
-  - **La «rémunération» del gérant es NETA en todo el módulo** (decisión de Gabriel: los 2.000 €/mes son lo que llega al
-    banco). Las cotisations TNS las paga la société aparte, encima. `calcularIRGerante` ya no recibe ni resta las
-    cotisations, `netoDisponible` de `simularEjercicio` no las vuelve a restar, y el Simulador lleva a rémunération
-    la neta máxima que cabe en el margen (`remuneracionNetaParaCoste`: neta + cotisations = margen). La décision y la
-    attestation en PDF dicen «rémunération nette» y que las cotisations van a cargo de la société. Antes unas funciones
-    la trataban como neta y otras como bruta y las cotisations se contaban dos veces.
-  - **CA3 en euros enteros** (`euroEntero` en `finanzas/iva.ts`): el formulario no admite decimales. Regla legal (CGI
-    art. 1649 undecies): euro más próximo, 0,50 sube. Cada línea se redondea y los totales (A1, 08, 16, 23, 25, 28) son
-    suma de líneas ya redondeadas, como los calcula impots.gouv; la taxe de 08, 9B, 17 y 24 sale de su base redondeada.
-    El desglose de cada línea conserva los céntimos. La comparación con una declaración ya guardada se hace en euros.
-  - **Protecciones**: no se puede aprobar las cuentas de un ejercicio que no ha terminado (bloqueaba todo hasta el 31/12
-    sin vuelta atrás desde la pantalla) ni con los datos aún cargando; si falla la lectura de cobros o gastos, la CA3 no
-    se muestra ni se puede marcar como declarada.
-  - **`ImporteInput`** (`components/ui`): campo de importe que admite coma o punto, arranca vacío y avisa en rojo si se
-    teclea algo que no vale, sin borrar lo escrito. Usado en el importe de Gastos (un `type="number"` lo borraba todo
-    al escribir una coma).
-  - **Segunda ronda del mismo día** (estado completo al final del informe): el **bilan sale entero del libro** — el
-    inmovilizado es el saldo de la clase 2 (ya no el registro, que queda para el detalle y para avisar de la
-    diferencia), y toda cuenta de balance no nombrada (335, 486, 164, 401…) va a «otros activos» u «otras deudas» según
-    su saldo (`otrosSaldosBalance`); los saldos al revés (cliente acreedor, banco en descubierto, 444 o 455 deudores)
-    cruzan de lado. La **reserva legal la lleva solo el libro** (cuenta 106): aprobar las cuentas ya no toca
-    `reserva_legal_acumulada`. No se aprueba un ejercicio sin el IS registrado ni se repite el reparto a la reserva si
-    ya está en el libro. `useDeficitAnterior` aplica los déficits anteriores también en TabIS, Dashboard y alertas.
-    El calendario fiscal de un año se considera generado por los títulos de sus CA3, no por las fechas. En la CA3, un
-    mes declarado conserva su línea 22, solo se arrastra el crédito de un mes anterior declarado, y no se puede
-    desmarcar un mes con otros posteriores declarados. Una segunda rectificativa descuenta lo ya anulado por las
-    anteriores (`fraccionTvaExigibleRectificativa`, cuarto parámetro).
-  - **Tercera ronda (2026-10-10, contrastada con 81 páginas oficiales; informe ampliado al final):** en la CA3 los
-    **servicios** comprados a proveedores no establecidos van en **A3** (sin línea 17) y solo los **bienes** en B2 + 17
-    (`esServicioSegunCuenta` en `finanzas/iva.ts`: cuentas 61x, 62x y 604 son servicios); las importaciones llevan su TVA en
-    **I1**, no en la 08. Las cotisations TNS ya no son un 45 % fijo: `cotisacionesSobreAssiette` aplica el **baremo URSSAF
-    2026** línea a línea (maladie progresiva, IJ, retraite base y complémentaire, invalidité-décès, AF, CSG-CRDS, CFP) y
-    `calcularTNS` devuelve el desglose; 24.000 € netos ≈ 10.500 € de cotisations. En la renta del gérant, DSCA/DSEA ya no
-    existen (campaña 2026): se declara una sola cifra en **DSEC** = neto + cotisations pagadas por la société. No
-    implementado a propósito: Acre (desde 2026 no es automática), A2/B4 de subcontratación, calendario real de pagos URSSAF.
-- **Aviso de Gmail desconectado y potenciales por fecha** (2026-10-12): del 9 al 12 de octubre Google revocó el
-  token de Gmail del CRM y `revisar-gmail` falló en cada pasada («Token has been expired or revoked») sin que nadie
-  lo viera — el cron `revisar-gmail-diario` marca «succeeded» porque solo registra que lanzó la petición HTTP, no
-  si la función acabó en 500. Tres días sin solicitudes web (la de Cecilia Irigoyen del día 9 entró el 12, al
-  reconectar Gabriel Gmail desde Configuración). Ahora la función anota en `google_config`
-  (`gmail_ultima_revision_en`, `gmail_ultimo_error`, `gmail_ultimo_error_en`, migración
-  `20261012100000`) cómo acabó cada pasada y la campana (`useNotificaciones.ts`) avisa, urgente, si hay error
-  anotado o si no hay ninguna pasada correcta en 36 h; el aviso se completa solo cuando una pasada vuelve a ir
-  bien. Además `usePotencialesCliente.ts` ordena solicitudes y orientativos por `created_at` desc: el selector de
-  «nueva visita» enseña solo 5 sin búsqueda y antes salían siempre las más antiguas (hallazgo de Gabriel).
-  Limitación conocida que sigue: dos pasadas de `revisar-gmail` en menos de un minuto agotan la cuota por minuto
-  de Gmail (403 rateLimitExceeded al leer hilos directos); el lock de 2 minutos no cubre el botón «forzar».
-- **Galería v2** (2026-10-10, auditoría en `docs/auditorias/2026-10-10-auditoria-galeria.md`, 81 páginas de investigación):
-  - **Dos pantallas en vez de tres**: `/galeria` (lista con buscador, chips de tipo de obra con contador, zona, destacadas,
-    «en la web») y `/galeria/:id` (toda la obra: subida, rejilla por categoría, visor, comparador, datos y acciones).
-    `/galeria/:id/media` redirige a la ficha. Toda la lógica de archivos y del array `fotos` vive en `galeria/media.ts` y
-    la usan la ficha y `/rapido` (`envios.ts`).
-  - **Supabase no tiene transformaciones de imagen en este plan** (`/render/image/` → `FeatureNotEnabled`): cada foto se
-    guarda dos veces, original ≤ 2000 px **WebP** y miniatura 480 px WebP (`thumb_url`), más `ancho`/`alto` para que las
-    rejillas no salten; los vídeos llevan `poster_url` (fotograma capturado en el navegador con `requestVideoFrameCallback`)
-    y `duracion`. Las fotos antiguas sin miniatura se completan solas la primera vez que se abre su obra
-    (`completarMiniaturas`). Nunca usar `<video>` como miniatura ni el original en una rejilla: `miniaturaDe(f)`.
-  - **Escritura del array `fotos` siempre con `guardarFotos`** (comprobación optimista sobre `galeria.updated_at`, trigger
-    `galeria_updated_at`): si otro usuario guardó entre medias, relee y reaplica el cambio en vez de pisarlo. **Borrar:
-    primero la fila, después los archivos** (`borrarArchivos`, una sola llamada `remove`). Rutas únicas e inmutables en el
-    bucket (`<obra>/<uuid>.webp`, `_thumb.webp`, `_poster.webp`) con `cacheControl` de un año.
-  - **Validación antes de subir** (`validarArchivo`, con tests): HEIC/HEIF se rechaza con explicación para el iPhone de
-    Ricardo (con `accept="image/*"` iOS entrega JPEG; nunca poner `image/heic` en `accept`, Safari 17 convertiría todo a
-    HEIC); vídeos solo MP4/MOV/WebM hasta 50 MB (tope del plan) y si el navegador no los decodifica (HEVC) se avisa.
-  - **Dependencias nuevas** (todas MIT, ~43 kB gzip): `yet-another-react-lightbox` (visor: Esc/flechas, deslizar, arrastrar
-    para cerrar, pinch-zoom, contador, pie), `@dnd-kit/core` + `sortable` (reordenar con el dedo y con teclado, anuncios en
-    español; el arrastre nativo HTML5 no funcionaba en el móvil) y `client-zip` (ZIP en streaming; JSZip sigue en
-    Facturas/Presupuestos/Proveedores). Comparador antes/después a mano (`input type=range` + `clip-path`), con el par
-    elegible y vista lado a lado.
-  - **Clasificación**: `galeria.tipo_obra_clave` (lista cerrada `TIPOS_OBRA` en `types.ts`; `tipo_obra` libre se conserva
-    como texto heredado) y `portada_url` (portada elegida; si no, la primera de «Después» — `portadaDe`). «Destacada» y
-    «Visible en la web» son botones explícitos; «Visible en la web» todavía no conecta con WordPress (fase 4 pendiente:
-    función pública + fragmento en `/nos-renovations/` y `/proyectos/`, con «texto para la web» FR/ES aparte, y enlace de obra
-    con token para el cliente — decidido con Gabriel el 2026-10-10).
-  - Compartir: Web Share API con archivos (fotos convertidas a JPEG, porque un WebP a WhatsApp puede llegar como sticker)
-    y «Copiar enlaces». Selección múltiple con `useSeleccionMultiple` + `BulkActionsBar` (mover de categoría, ZIP, enlaces,
-    compartir, eliminar).
-- **Asistente web propio en lugar de Landbot** (2026-10-14, petición de Gabriel): Landbot (solo en español también en
-  las páginas francesas, 82 chats/año, 5 solicitudes y ninguna aceptada desde julio) se quitó del pie global de WPCode
-  (copia en `negocio/equipo-marketing/asistente-web/landbot-antiguo-pie-wpcode.html`; el bot sigue en Landbot sin
-  borrar). Lo sustituye el fragmento WPCode **9257** «Asistente web (sustituye a Landbot)», fuente en
-  `negocio/equipo-marketing/asistente-web/asistente-web.html`: 4 pasos con botones (tipo de obra —el de la página va
-  primero—, zona, plazo, contacto), francés en `/fr/` y español en el resto, nombre y teléfono con prefijo
-  obligatorios, email y comentario opcionales, salida a WhatsApp en cada paso (+33 en FR, +34 en ES) y, si el envío
-  falla, WhatsApp con las respuestas ya escritas. Envía a `solicitud-web`, que ahora acepta también el origen
-  ordonezrenov.com y guarda la fuente `asistente_web_es`/`asistente_web_fr` (etiquetas en `FUENTE_LABEL`). Eventos
-  GA4: `asistente_abierto`, `asistente_paso`, `asistente_enviado`, `asistente_error`, `whatsapp_click`. Nunca se abre
-  solo: aviso pequeño a los 40 s o al 50 % de scroll, y solo en páginas sin formulario Forminator.
-  **Seguimiento de rutas en el CRM (2026-10-15)**: el asistente manda además cada paso a la Edge Function
-  pública `asistente-eventos` (`--no-verify-jwt`, solo origen ordonezrenov.com, cuerpo text/plain por
-  fetch keepalive o sendBeacon, como mucho 40 eventos por petición y 400 por sesión, y descarta robots por
-  user-agent porque Googlebot renderiza las páginas con un aleatorio fijo y mezclaba sesiones), que los guarda en
-  `asistente_eventos` (RLS: el equipo solo lee; escribe la función con service role). Sin cookies ni
-  datos personales: la sesión es un código aleatorio por carga de página. `solicitud-web` devuelve ahora
-  el `id` de la solicitud y el asistente lo reenvía en el evento `enviado`. Se ve en Solicitudes →
-  **Asistente web** (`AsistenteWebPanel.tsx`; agregación pura y con tests en `asistenteWeb.ts`):
-  embudo, abandonos por paso, rutas en diagrama Sankey, opciones elegidas (FR normalizado a ES),
-  WhatsApp por botón y momento, métricas por página/idioma/dispositivo, resultado real de las
-  solicitudes cruzado con `funnel_eventos` y la ruta de cada visita. Solo hay datos desde el 15/10/2026.
-- **Comprobación de entrega del aviso de visita** (2026-10-19): el SMTP de Hostinger aceptó sin error los
-  avisos de Clara Zunzarren y de Caquineau y los entregó más de una hora tarde (al equipo y a la clienta),
-  así que la clienta llamó para confirmar. `notificar-visita` anota ahora en `visitas` el envío
-  (`aviso_enviado_en`, `aviso_asunto` exacto, `aviso_cliente_email`) y deja una nota de sistema;
-  `automatizaciones-crm` (cada 30 min, `verificarAvisosVisita`) busca ese asunto en el Gmail del equipo
-  (`_shared/gmail.ts`, solo si hay avisos de entre 15 min y 24 h sin verificar; en spam cuenta como no
-  llegado). Si lo encuentra marca `aviso_verificado_en`; si no, `aviso_no_llegado_en` + nota, y la campana
-  avisa (urgente) hasta que llegue. La ficha de la visita tiene «Reenviar confirmación» (vuelve a llamar a
-  `notificar-visita`, aviso al equipo y al cliente) y muestra el estado de la entrega. Solo se comprueba el
-  aviso interno: la confirmación al cliente sale por el mismo SMTP en la misma llamada, pero su buzón no se
-  puede consultar. Un fallo de Gmail no marca nada (no se sabe), la campana ya avisa aparte de Gmail desconectado.
-- **Aviso de servidor de firmas caído** (2026-10-20): Documenso está autoalojado en `firma.ordonezrenov.com`
-  (VPS de Hostinger `srv1080789.hstgr.cloud`, KVM 1, IP 187.7.26.34; hPanel → VPS → Administrador de Docker,
-  proyecto `documenso-production` con 3 contenedores: `caddy` (proxy HTTPS), `documenso` y `database`; compose en
-  `/opt/documenso`). No hay API de VPS en las herramientas MCP: se gestiona desde hPanel o su «Consola web».
-  El 16/10 a las 16:29 UTC el proyecto se detuvo por una orden de parada (en hPanel quedó «El proyecto no se ha
-  podido implementar») y `documenso` + `database` quedaron parados, con Caddy devolviendo 502; se arrancó el 20/10
-  con `cd /opt/documenso && docker compose -p documenso-production start` (sin descargar imágenes nuevas — no
-  usar «Actualizar» del panel para esto). Solo se supo al pulsar «Obtener enlace de firma».
-  Generar el enlace hace `/envelope/distribute`, pero los envíos de email de Documenso están desactivados
-  (Gabriel, 2026-10-29): el cliente no recibe nada al generar o regenerar un enlace, solo lo que le mandamos nosotros.
-  `automatizaciones-crm` (`comprobarServidorFirma`, cada 30 min) lo comprueba y anota en `empresa_config`
-  (`firma_ultima_comprobacion_en`, `firma_caida_desde`, `firma_ultimo_error`; cualquier respuesta < 500 cuenta
-  como «responde»); la campana avisa (urgente) mientras `firma_caida_desde` tenga valor y se completa sola
-  cuando vuelve a responder.
-- **Reseñas por cliente, no por factura** (2026-10-20, hallazgo de Gabriel con Pascale Uzcudun: una obra con varios
-  presupuestos → F-2026-0007 a 0011; la campana repetía el aviso por factura y la reseña automática tenía 4 envíos
-  más programados a la misma clienta). Cliente = email en minúsculas, o teléfono normalizado si no hay email
-  (`claveClienteFactura` en `finanzas/facturas/resenasCliente.ts`; `_shared/resenasCliente.ts` en las Edge
-  Functions, solo por email). Pedir la reseña (email de `enviar-resena-email` o WhatsApp desde el banner) marca
-  `resena_enviado_en` y cancela la automática en el resto de facturas del cliente; igual con la cortesía de 6
-  meses. `resena-automatica` programa y envía una sola por cliente. Campana y banner de Inicio muestran un aviso
-  por cliente y ninguno si ya se le pidió por otra factura (el «caso de éxito», uno por visita).
-- **Visita sin solicitud → solicitud automática** (2026-10-20, decisión de Gabriel): al crear una visita
-  directamente (no desde «Crear visita desde esta solicitud») se intenta primero enlazar una solicitud abierta
-  por contacto (`vincularSolicitudPorVisita`); si no hay ninguna, `crearSolicitudParaVisita`
-  (`src/lib/funnelTracking.ts`) crea una ya `Aceptada`, tipo `visita`, enlazada, con la fuente según
-  `visitas.contacto` (`fuenteDesdeContacto`) y los eventos `solicitud_entrada` + `visita_agendada`. Vale también
-  para las visitas de Ricardo apuntadas como Realizada. No la crea si el cliente ya tiene una solicitud en
-  cualquier estado (las cerradas a propósito siguen cerradas) ni si ya tenía otra visita (una segunda visita no
-  es una entrada nueva). La entrada manual de Solicitudes usa `TelefonoInput` y exige prefijo, como Visitas.
-- **Aviso de integraciones caídas: Google Calendar, Gmail y Google Maps** (2026-10-27, petición de Gabriel:
-  cuando Google revoca un token nadie se entera hasta necesitarlo). `automatizaciones-crm` (cada 30 min,
-  `comprobarIntegracionesGoogle`) renueva el token de Calendar y el de Gmail contra Google y hace una ruta fija con
-  Distance Matrix (entra en la cuota gratuita); anota en `google_config` `integraciones_comprobadas_en`,
-  `calendar_caido_desde`/`calendar_ultimo_error`, `gmail_token_caido_desde`/`gmail_token_ultimo_error` y
-  `maps_caido_desde`/`maps_ultimo_error` (migración `20261027180000`), y los limpia sola cuando vuelve a funcionar.
-  Un fallo de red o un 5xx de Google no cambia el estado: solo cuentan respuestas definitivas (`invalid_grant`,
-  `REQUEST_DENIED`, cuota…). Los campos `gmail_ultimo_*` siguen siendo el resultado de la pasada diaria de
-  `revisar-gmail`; la campana funde ambos en un solo aviso de Gmail. La campana (`useNotificaciones.ts`) avisa,
-  urgente, de Calendar y Maps con los pasos a seguir, y `alerta-diaria` añade la sección «Integraciones que
-  necesitan atención» (Gmail, Calendar, Maps y servidor de firmas), que cuenta como urgente y sale por el SMTP de
-  Hostinger, así que llega aunque Gmail esté caído. Configuración muestra bajo Calendar, Gmail y un bloque nuevo
-  de Maps el resultado de la última comprobación. Probado en producción invalidando el token de Gmail de forma
-  reversible: se anotó la caída y se limpió al restaurarlo.
-- **Agenda diaria de Santiago** (2026-11-02, petición de Gabriel): `agenda-diaria-ricardo` manda también a
-  santioe188@gmail.com, a la misma hora (07:00 local aprox.), el resumen de hoy y mañana con solo las visitas cuyo
-  `empleado` incluye «Santi» (asunto «Tus visitas — X hoy, Y mañana»); si no tiene ninguna no recibe nada. El aviso
-  al agendar o reprogramar (`notificar-visita`) ya le llegaba antes para todas las visitas, vía
-  `empresa_config.datos.notificaciones_visita_emails_extra`.
-- **Campos de texto largos** (2026-11-02, petición de Gabriel): `components/ui/Textarea.tsx` sustituye a los once
-  `<textarea>` sueltos (Configuración, constructores, recordatorio de pago, galería, planning, entrada manual de
-  solicitudes, cierre de obra): misma etiqueta, crece con el contenido, admite `error` en rojo. `EditorTexto` gana
-  atajos (Ctrl+B, Ctrl+I, Ctrl+Mayús+8 viñeta, Ctrl+Mayús+7 numerada), deshacer/rehacer propio (Ctrl+Z,
-  Ctrl+Mayús+Z, Ctrl+Y; el nativo se perdía al cambiar de línea), `idioma` para el corrector ortográfico (`lang`), y
-  limpia lo pegado con `limpiarTextoPegado` (quita marcas «[2/11, 8:53] +34 …:» de WhatsApp y líneas vacías
-  repetidas; con tests). La nota interna del documento y la descripción del acompte pasan a `EditorTexto`. El botón
-  «Crear visita desde esta solicitud» prerrellena el origen del contacto según el canal de la solicitud (antes
-  siempre «Formulario»). Sin probar todavía en un móvil real.
-- **«Enviar a Ricardo» por WhatsApp desde la vista del presupuesto** (2026-11-02, petición de Gabriel):
-  `src/lib/compartirWhatsapp.ts` genera el PDF y lo pasa al menú de compartir del sistema (Web Share API con
-  archivos, como la galería) con un resumen en español (número, cliente, obra, totales y `nota_interna`); si el
-  navegador no admite compartir archivos, descarga el PDF y abre `wa.me` con el texto ya escrito. El número de
-  Ricardo es el teléfono de la empresa en España (`empresa_config.datos.es.telefono`), nunca en el código. Un envío
-  totalmente automático queda descartado a propósito (API de WhatsApp Business o librerías no oficiales que
-  arriesgan el número). El buscador de `/finanzas/presupuestos` busca también por dirección de la obra y sin acentos.
-- **Formularios que llevan al dato que falta, y presentación del equipo al cliente** (2026-10-30, petición de
-  Gabriel): `src/lib/enfocarError.ts` (`enfocarPrimerError`, `enfocarLinea`) desplaza la vista y pone el foco en
-  el primer campo pintado en rojo (`border-red-400`, el que ya usan Input/Select/TelefonoInput/MapsAutocomplete
-  con `error`). `VisitaForm.tsx` lo llama al fallar la validación; **tipo de reforma y empleado asignado arrancan
-  vacíos y son obligatorios** (el «Baño» por defecto se colaba por olvido e inflaba esa categoría; el empleado ya
-  no se deduce del país). `LineasEditor.tsx` no deja añadir una línea mientras otra esté incompleta (designación,
-  referencia, tipo de servicio): marca la línea en rojo y va a ella; `PresupuestoForm`/`FacturaForm` hacen lo
-  mismo al guardar. `notificar-visita` añade al email del cliente la sección «Quién le visitará / Qui viendra chez
-  vous» (`presentacionEquipo`, a partir del campo `empleado` por nombres): Ricardo como especialista con más de 25
-  años de experiencia, Gabriel y Santiago como asistentes de obras, en el idioma de la visita.
-- **Teléfono extra del cliente** (2026-10-23, petición de Gabriel): `visitas.telefono_extra` y
-  `telefono_extra_titular` (p. ej. «Marido»), se ven y se editan en la pestaña Datos de la ficha de
-  cliente y se guardan en todas sus visitas, igual que el teléfono principal (prefijo obligatorio).
-  No identifica al cliente: `agruparClientes()` y los cruces por teléfono siguen usando solo `telefono`.
-- **Confirmación de visita al cliente solo de 08:00 a 18:30** (2026-11-03, petición de Gabriel: poder registrar
-  visitas de noche sin que el cliente reciba el email a medianoche). `notificar-visita` manda el aviso interno al
-  equipo siempre al momento, pero la confirmación al cliente solo dentro de esa franja (hora de Francia, también
-  fines de semana — `_shared/franjaEnvioCliente.ts`, con tests); fuera de ella la deja programada en
-  `visitas.aviso_cliente_programado_en` para las 08:00 siguientes (y `aviso_cliente_programado_motivo` =
-  `'reprogramacion'` si debe decir «nueva fecha»), y `automatizaciones-crm` (cada 30 min) la envía llamando a
-  `notificar-visita` con `modo: 'solo_cliente'` (solo visitas Pendiente fuera de la papelera; si falla se reintenta).
-  Si entre las 08:00 y la visita quedan menos de 3 h, sale al momento. Si la confirmación anterior no llegó a salir,
-  una reprogramación llega como confirmación normal, no como «nueva fecha». La ficha de la visita muestra
-  «Confirmación al cliente programada para…» con «Enviar ahora»; cancelar o realizar la visita la descarta
-  (`cambiarEstadoVisita`). «Reenviar confirmación» a mano respeta la misma franja.
-- **Conciliación bancaria v2** (2026-11-03, petición de Gabriel). `movimientos_banco_enlaces` es la lista completa de lo
-  que concilia cada movimiento: cobros de factura (`pago_id`, con `pago_previo = true` si el cobro ya estaba registrado
-  a mano: deshacer solo lo suelta, no lo anula), gastos (`gasto_id`) y operaciones diversas (`operacion_id` =
-  `documento_id` del libro). Un movimiento puede tener varios enlaces (una transferencia que paga varias facturas o
-  varios tickets de un proveedor). Las columnas `factura_id`/`gasto_id`/`pago_id` de `movimientos_banco` siguen para el
-  caso de un solo documento (banco-sync, purga RGPD) y el trigger `sincronizar_enlace_movimiento` crea o borra su
-  enlace. `anularPagoFactura` y la baja de gastos sueltan también los enlaces múltiples. Sugerencias en
-  `src/lib/sugerenciasConciliacion.ts` (pura, con tests): número de factura en el concepto, cobro o gasto ya registrado
-  del mismo importe (cobros ±10 días, gastos de −10 a +3), combinación exacta de varios, pendiente exacto de una
-  factura, y reglas. `conciliarAutomaticos()` concilia sola solo una coincidencia única y exacta con documentos que ya
-  existen (al abrir el CRM y al importar un OFX). `reglas_banco` («si contiene X → gasto pendiente con cuenta/IVA/
-  proveedor, operación contra la cuenta Y, o ignorar») se crean al conciliar marcando «Recordar para los próximos».
-  Los gastos creados desde el banco nacen `pendiente` (sin asiento hasta confirmarlos con justificante en Gastos). Las
-  operaciones (TVA 44551, IS 444, comisión 627, peajes sin justificante 6251, socio 455, préstamo 164, caja 53,
-  transferencia interna 58, URSSAF 646, rémunération 641) van al libro contra 512. Filtro «Sin justificante»:
-  pagos sin conciliar o con algún gasto sin adjunto.
-- **Recordatorios automáticos de facturas vencidas** (2026-11-03, decisión de Gabriel: programados y cancelables, a
-  +3, +10 y +20 días del vencimiento). Edge Function `recordatorio-pago-automatico` (cron `recordatorio-pago-diario`,
-  07:15 UTC): envía los programados la víspera (comprobando antes que la factura sigue con pendiente, email y
-  recordatorios activos) y programa el paso que toque; el envío espera a la pasada siguiente (24 h para cancelarlo, la
-  campana avisa). Tabla `recordatorios_pago` (un paso por factura, `unique(factura_id, paso)`), textos FR/ES con IBAN
-  del país emisor en `_shared/recordatorioPago.ts` (con tests); el tercero avisa de reclamación formal pero no es una
-  mise en demeure. En la factura: «Cancelar recordatorio de pago n/3» y «No enviar recordatorios de pago»
-  (`facturas.recordatorios_desactivados`). Solo facturas normal/acompte, no `estructura_anterior`.
-- **Aviso de cobros del plan de pago** (2026-11-03): cada plazo admite `fecha_prevista` opcional (no cuenta como
-  cambio de lo firmado ni regenera el enlace de Documenso, `planSinFechas`). `presupuestos/planPago.ts` (con tests):
-  los plazos se cubren por orden con los acomptes del presupuesto y el último con la factura final. La campana avisa
-  del plazo inicial al aceptarse y de los demás el día de su fecha, con enlace que abre el acompte ya elegido
-  (`crearAcomptePlazo` en el state de navegación). La ficha del presupuesto muestra el bloque «Plan de pago».
-- **Avenants** (2026-11-03, decisión de Gabriel: suman al presupuesto original). Un avenant es un presupuesto
-  `tipo = 'normal'` con `avenant_de_id` → original, número `<original>-A<n>` (no gasta `seq_presupuesto`), título
-  AVENANT/ANEXO, condiciones cortas que remiten al original, y se firma por Documenso como cualquier presupuesto. No
-  tiene acomptes ni factura propios: «Crear factura final (con avenants)» del original añade las líneas de sus
-  avenants aceptados. No entra en el embudo (trigger `funnel_eventos_ignorar_avenants`) ni en los avisos de plazos.
-- **Acompte automático al aceptarse un presupuesto** (2026-11-10, petición de Gabriel: «los acomptes se tienen que
-  generar al instante que se firma el presupuesto», también en la aceptación manual). El trigger
-  `presupuestos_acompte_automatico` (migración `20261110200000`) salta cuando un presupuesto pasa a `Aceptado` por
-  cualquier vía (webhook de Documenso, «Marcar aceptado» en la lista o la ficha, SQL) y llama por pg_net a la Edge
-  Function `acompte-automatico`, que crea la factura del **primer plazo del plan de pago** igual que «Crear anticipo»
-  (lógica pura en `_shared/acompteAutomatico.ts`, con tests que la comparan con `calcularLinea` y
-  `construirAsientosFacturaEmision` del frontend): número por `asignar_numero_factura`, vencimiento a 7 días,
-  transferencia, apuntes de emisión si es de Francia, nota de sistema, historial y email a Gabriel. **Nunca envía nada
-  al cliente**; la campana avisa 7 días «Acompte AC-xxxx creado: envíaselo» (`facturas.acompte_auto_creado_en`). No
-  crea nada si el presupuesto ya tiene alguna factura viva (la comprobación y el INSERT van en
-  `crear_acompte_automatico()` con la fila del presupuesto bloqueada), si es orientativo o avenant, o si el plan de
-  pago tiene menos de dos plazos (un solo pago = factura final). Si falla (periodo bloqueado, fecha fuera de orden)
-  avisa por email para hacerlo a mano. Ojo: PostgREST devuelve una fila de nulls, no `null`, cuando la función SQL
-  devuelve null — mirar siempre `id`. «Crear anticipo» pide confirmación si ya existe un acompte.
-- **Medición propia de las webs filiales** (2026-11-05, petición de Gabriel): costabath.com, ordonezfachadas.com y
-  ordonezstudio.com cargan `assets/medicion.js` (fuente única en `negocio/equipo-marketing/webs-filiales/comun/medicion.js`,
-  copiarla a cada `<web>/sitio/assets/` al cambiarla; en Studio, subir también el `?v=` de las etiquetas `<script>`). Manda a la
-  Edge Function pública `web-eventos` (`--no-verify-jwt`; solo esos orígenes, de los que se deduce el sitio; lista cerrada de
-  eventos; 40 por petición y 600 por sesión; robots descartados) cada página vista, procedencia (solo el dominio y los `utm_`),
-  dispositivo, idioma, scroll 25/50/75/100, tiempo visible, clics en WhatsApp/teléfono/email/botones de contacto (con dónde
-  estaba el botón y qué ponía) y los pasos, errores y envío del formulario (los avisa `web.js` con `window.medir`; el envío lleva
-  el `id` que devuelve `solicitud-web`). Tabla `web_eventos` (RLS: el equipo solo lee). Sin cookies: la sesión es un código
-  aleatorio en `sessionStorage` (se borra al cerrar la pestaña) y `vista_n` numera sus páginas; no mide si el navegador pide
-  «No rastrear» (DNT/GPC). Es la medición de audiencia exenta de consentimiento (CNIL/AEPD), explicada en las páginas de
-  cookies de Costabath y Studio. Se envía con `fetch` + `keepalive`, no con `sendBeacon` (algunos antivirus lo descartan en
-  silencio, comprobado en el Chrome de Gabriel). Se ve en Solicitudes → **Webs filiales** (`WebsFilialesPanel.tsx`; agregación
-  pura y con tests en `websFiliales.ts`): comparación entre webs, visitas por día, embudo del formulario, botones pulsados,
-  procedencia, páginas, recorridos, resultado real de las solicitudes (`resultadoReal` del asistente) y últimas visitas. Solo hay
-  datos desde el 05/11/2026. ordonezrenov.com sigue con GA4 + Tag Manager y `asistente_eventos`.
+## 10. Reglas vigentes
+
+Esta sección recoge solo **las reglas que condicionan cómo se trabaja hoy**. El detalle, los motivos, las fechas y
+los casos reales de cada una están en `docs/historial-decisiones.md` (1.000+ líneas, no se carga solo).
+
+- **Antes de tocar un módulo**, busca en `docs/historial-decisiones.md` su nombre (fichero, tabla, función o
+  pantalla) y lee esa nota entera.
+- **Al cerrar un cambio relevante**, añade la nota con fecha al final de `docs/historial-decisiones.md`. Aquí solo
+  se añade o se cambia una línea si cambia una regla de trabajo.
+
+### General
+
+- `.env` nunca va a Git. Repo privado en GitHub con CI (build + test + lint en cada push a `main`). Las carpetas de
+  `negocio/` son datos de clientes y están fuera del repo a propósito.
+- Despliegue: Hostinger, en `ordonezrenov.com/crm/` (nunca `hosting_deploy`, pisaría el WordPress de la raíz).
+- La interfaz es siempre en español; los documentos financieros y planes de obra van en el idioma del documento.
+  PDFs: A4, márgenes 15 mm, Helvetica, portada → contenido → T&C.
+- Sin control de acceso por rol: cualquier miembro del equipo tiene acceso completo.
+- Google APIs opcionales: sin Maps → input de texto; sin Calendar → `<input type="date">`.
+- Tests (Vitest, `npm run test`) cubren la lógica financiera, fiscal y de negocio crítica. Al tocar cálculos de
+  totales, IVA, acomptes, asientos, plan de pago, conciliación o funciones puras con tests, añade o ajusta el test.
+- `npm run lint` / `npm run format`. Tipado estricto también en las Edge Functions.
+
+### Supabase y Edge Functions
+
+- RLS activado en todas las tablas y en Storage: todas las políticas exigen `es_miembro_equipo()`. Las Edge
+  Functions usan `service_role` y comprueban la autorización con `_shared/autorizacion.ts`.
+- Las Edge Functions no entran en `tsc -b`: un error de tipos ahí solo lo pilla el lint o Deno. Pueden importar de
+  `supabase/functions/_shared/`.
+- Editar una Edge Function en local no cambia nada: hay que desplegarla
+  (`npx supabase functions deploy <fn> --project-ref mhbicdrquinlwhasrvgo --use-api`; las públicas
+  `documenso-webhook`, `solicitud-web`, `asistente-eventos` y `web-eventos` con `--no-verify-jwt`).
+- CORS de las funciones con JWT restringido a `https://ordonezrenov.com`; los webhooks públicos se quedan en `'*'`.
+- Toda función que envíe por `SMTPClient` pasa `subject` y el nombre del `from` por `codificarCabeceraMime()`.
+- Toda migración nueva se guarda también en `supabase/migrations/` con la versión de producción.
+- Efectos de negocio con llamadas explícitas (`notaSistema`, `registrarEvento`, `registrarEventoFunnel`), no con
+  triggers, salvo los triggers de protección ya existentes (numeración, libro, bloqueo, acompte automático).
+
+### Papelera, facturas y pagos
+
+- Soft-delete en `visitas`, `presupuestos` y `facturas`: toda lectura nueva filtra `.is('eliminado_en', null)`,
+  salvo búsqueda por id conocido o actualización dirigida.
+- **Las facturas nunca se borran** (numeración correlativa legal): ni en `/papelera` ni en la purga RGPD, donde se
+  anonimizan. Las de Francia de la EURL tampoco van a la papelera: se anulan con factura rectificativa.
+- El número de factura lo asigna la base de datos en el INSERT (series `F`/`AC`/`R` y `FE`/`ACE`/`RE`). Nunca
+  generarlo en el cliente. **Una factura numerada no se edita**: importes, fecha, IVA, país y tipo solo se corrigen
+  con rectificativa.
+- **Pagos**: toda escritura pasa por `src/lib/pagosFactura.ts`. Un pago nunca se borra, se anula
+  (`anulado_en`), y todas las lecturas filtran `.is('anulado_en', null)`. `monto_pagado` y `fecha_pago` son
+  derivados. Los ingresos por período se calculan desde `pagos_factura`, no desde la fecha de la factura.
+- `facturas.estructura_anterior = true`: no genera asientos y queda fuera de TVA, resultado y dashboards.
+- Purga RGPD (`ClientePrivacidadTab.tsx`): no borra facturas, gastos ni justificantes (se conservan 10 años); sí
+  incluye `solicitudes` y sus `funnel_eventos`, localizadas por teléfono o email normalizado.
+
+### Contabilidad y fiscalidad (Francia, EURL; el CRM es la contabilidad oficial)
+
+- `asientos_contables` es inalterable (sin UPDATE, DELETE ni TRUNCATE, tampoco con `service_role`). Se corrige con
+  otro asiento; las rectificaciones van por saldo neto (`rectificarAsientos`, `recontabilizarFactura`).
+- Agregar siempre por saldo neto (`debe − haber`), nunca sumando un solo lado.
+- Criterios: acomptes → 4191; TVA sur encaissements (44574 al emitir, 44571 al cobrar); kilometraje → 455;
+  amortizaciones → 28xx del activo; solo la 681 es amortización (la 686 es financiera); ventas → 706.
+- Lo que no sale de factura, gasto o cobro va por Operaciones diversas (`/contabilidad/operaciones`).
+- Bloqueo de periodo (`empresa_config.fecha_bloqueo_contable`): hasta esa fecha no se crea, cambia ni anula nada
+  con efecto contable. Se fija al declarar una CA3 y al aprobar las cuentas.
+- Bilan, liasse, IS y resultado salen del libro, no de facturas ni del registro de inmovilizado.
+- CA3: TVA al cobro (rectificativas por fecha de emisión), importes en euros enteros (`euroEntero`), servicios de
+  proveedores no establecidos en A3 y bienes en B2 + 17 (`esServicioSegunCuenta`).
+- La «rémunération» del gérant es **neta** en todo el módulo; las cotisations TNS las paga la société aparte y se
+  calculan con el baremo URSSAF (`cotisacionesSobreAssiette`).
+- **Gastos**: todos van a Francia (EURL), también los de España. Se registran ya pagados; los `pendiente`
+  (kilometraje, ticket de `/rapido`, pago detectado por el banco) no tienen asiento ni cuentan en ningún total
+  hasta confirmarse. `validarGasto()` se aplica a todo gasto que acaba `pagado`. Justificantes en el bucket
+  privado `justificantes`, nunca en base64.
+- IVA de España en documentos de cliente: siempre 21 %.
+- Conciliación bancaria: los enlaces viven en `movimientos_banco_enlaces`; solo se concilia sola una coincidencia
+  única y exacta con documentos que ya existen. La sincronización con open-banking.io está preparada, sin activar.
+
+### Presupuestos, firma y embudo
+
+- Validez: emisión + 15 días. Toda línea lleva referencia, designación y tipo de servicio.
+- Registro del presupuesto (`presupuesto_registro`): lo interno de cada presupuesto (origen, versiones con sus
+  cambios, acuerdos, pendientes, pagos, emails) va como entradas con fecha, tipo y autor; ya no en `nota_interna`.
+  Al tocar un presupuesto, añade la entrada correspondiente.
+- Traducción interna ES↔FR (`traduccion`, con bloque `fuente`): solo texto libre, nunca precios ni T&C; el PDF
+  traducido lleva la franja de aviso y no se envía al cliente. Se regenera al cambiar lo traducido.
+- Avenants: presupuesto con `avenant_de_id`, número `<original>-A<n>`, sin acomptes ni factura propios.
+- Al pasar a `Aceptado` se crea solo el acompte del primer plazo (`acompte-automatico`); nunca envía nada al
+  cliente. El plan de pago admite `fecha_prevista` por plazo.
+- Documenso está autoalojado en `firma.ordonezrenov.com` y sus envíos de email están desactivados: generar un
+  enlace no manda nada al cliente. El enlace se genera al crear el presupuesto (no orientativo, con email).
+- Embudo (`funnel_eventos`): se registra desde los mismos sitios donde cambia el estado real.
+  `vincularSolicitudPorContacto()` al crear un presupuesto y `crearSolicitudParaVisita()` al crear una visita sin
+  solicitud. Estados de solicitud: `Nueva` / `Enviada` / `Descartada` (más `Aceptada` en el seguimiento).
+- Reseñas: una por cliente, no por factura (`claveClienteFactura`); automática a los 5 días del cobro con 24 h
+  para cancelarla. Recordatorios de pago automáticos a +3, +10 y +20 días, también cancelables.
+
+### Visitas y teléfonos
+
+- Estado de una visita: siempre con `cambiarEstadoVisita()` (nota, Calendar y kilometraje). Mandar visitas a la
+  papelera borra su evento y restaurarlas lo recrea.
+- `VisitaForm`: email, tipo de reforma y empleado son obligatorios; la fecha mínima es hoy.
+- Confirmación al cliente solo de 08:00 a 18:30 (hora de Francia); fuera de esa franja queda programada. El aviso
+  interno al equipo sale siempre al momento, y su entrega se comprueba en Gmail.
+- Teléfonos: siempre en formato internacional (`+34 659 88 47 06`, `+33 6 87 52 40 12`), con prefijo obligatorio
+  (`TelefonoInput`); un número de 9 dígitos sin prefijo nunca se adivina. Para cruzar clientes se usa
+  `normalizarTelefono()` (últimos 9 dígitos) o `visitas.telefono_digitos`, nunca `ilike`/`eq` sobre `telefono`.
+- Calendar: recordatorios por `popup`, idioma de la visita en el título. Solo afecta a eventos nuevos.
+
+### Frontend
+
+- **Tanstack Query**: dos componentes con la misma `queryKey` deben pedir el mismo `select` y el mismo filtro (si
+  no, usar otra clave). Una tabla cuya `queryKey` comparten otras pantallas ordena en un `useMemo`, no en el
+  `queryFn`. `queryClient.ts` avisa de toda lectura fallida (`meta: { silenciosa: true }` para excluir una) y las
+  mutaciones usan `networkMode: 'always'`.
+- Importes: `formatearPrecio` / `formatearPrecioEntero` / `formatearMiles` («12 234,23 €»), nunca `toFixed` + «€».
+- Fechas: «hoy» en hora local con `src/lib/fechas.ts` (`hoyLocalIso`, `isoLocal`…), nunca en UTC.
+- Formularios: `enfocarPrimerError` al fallar la validación; `ImporteInput` para importes; `Textarea` y
+  `EditorTexto` para texto largo; `LineasEditor` no deja añadir una línea con otra incompleta.
+- Un detalle se abre como página completa dentro del CRM, no como modal ni pestaña del navegador. Si falta un dato
+  de un potencial, popup con `useConfirmar`, no formulario.
+- Sesión: `signOut({ scope: 'local' })` por defecto. El ordenador cierra sesión a medianoche; el teléfono no.
+- `/rapido` vive fuera de `AppLayout`, es la pantalla principal en móvil y funciona sin conexión; la cola offline
+  usa las mismas funciones que el envío directo (`rapido/envios.ts`).
+- Gastos vive en `/contabilidad/gastos`. Hay ruta comodín `*` → Inicio y `ErrorBoundary` en el layout.
+- Galería: fotos siempre con `guardarFotos` (control optimista), miniaturas con `miniaturaDe(f)`, validación con
+  `validarArchivo`; Supabase no tiene transformaciones de imagen en este plan.
+- La campana (`useNotificaciones.ts`) es el sitio de los avisos; un badge del Sidebar que comparta `queryKey`
+  con otra pantalla sigue la regla de Tanstack Query de arriba.
+
+### Fuera del CRM
+
+- Webs filiales (costabath.com, ordonezfachadas.com, ordonezstudio.com): código en
+  `negocio/equipo-marketing/webs-filiales/`, con git propio. La fuente de `medicion.js` es `comun/medicion.js`.
+- El asistente web de ordonezrenov.com es el fragmento WPCode 9257; sus eventos llegan a `asistente_eventos`.
+- Avisos de integraciones caídas (Gmail, Calendar, Maps, servidor de firmas): los anota `automatizaciones-crm`
+  cada 30 min y los muestran la campana y `alerta-diaria`.
