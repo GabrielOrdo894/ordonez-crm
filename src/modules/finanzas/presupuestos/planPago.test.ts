@@ -14,6 +14,21 @@ const plan: PlazoPago[] = [
 ];
 
 describe('estadoPlazos', () => {
+  it('un acompte de más no cubre el último plazo, que va con la factura final', () => {
+    const plan2 = [
+      { concepto: 'Firma', porcentaje: 50, importe: 100 },
+      { concepto: 'Entrega', porcentaje: 50, importe: 100 },
+    ];
+    const e = estadoPlazos(
+      plan2 as Parameters<typeof estadoPlazos>[0],
+      [
+        { tipo: 'acompte', numero: 'AC-1', fecha_factura: '2026-12-11' },
+        { tipo: 'acompte', numero: 'AC-2', fecha_factura: '2026-12-11' },
+      ],
+      '2026-12-11',
+    );
+    expect(e.map((x) => x.factura?.numero ?? null)).toEqual(['AC-1', null]);
+  });
   it('cubre los plazos por orden con los acomptes y el último con la factura final', () => {
     const e = estadoPlazos(
       plan,

@@ -1,4 +1,3 @@
-import { EditorTexto } from '../../components/ui/EditorTexto';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -10,7 +9,6 @@ import {
   ExternalLink,
   Languages,
   Eye,
-  StickyNote,
   AlertTriangle,
   MessageCircle,
 } from 'lucide-react';
@@ -50,7 +48,8 @@ import { PresupuestoForm } from './presupuestos/PresupuestoForm';
 import { CrearAcompteModal } from './presupuestos/CrearAcompteModal';
 import type { Presupuesto } from './presupuestos/types';
 import type { Linea } from './lineas';
-import { formatearPrecio } from './lineas';
+import { calcularTotales, formatearPrecio } from './lineas';
+import { RegistroPresupuesto, useRegistroPresupuesto } from './presupuestos/RegistroPresupuesto';
 import { FacturaPreview } from './facturas/FacturaPreview';
 import { FacturaForm } from './facturas/FacturaForm';
 import { RegistrarPagoModal } from './facturas/RegistrarPagoModal';
@@ -231,6 +230,8 @@ export function DocumentoDetalleInline({
     queryFn: () => cargarEventos(tipo, id),
     enabled: !!id,
   });
+
+  const { data: registro } = useRegistroPresupuesto(tipo === 'presupuesto' ? id : undefined);
 
   const { data: relaciones } = useQuery({
     queryKey: [
@@ -548,27 +549,6 @@ export function DocumentoDetalleInline({
     onError: (error) => toast.error(error.message),
   });
 
-  const [notaInternaLocal, setNotaInternaLocal] = useState(presupuesto?.nota_interna ?? '');
-  useEffect(() => {
-    setNotaInternaLocal(presupuesto?.nota_interna ?? '');
-  }, [presupuesto?.nota_interna]);
-
-  const notaInternaMutation = useMutation({
-    mutationFn: async (valor: string) => {
-      const { error } = await supabase
-        .from('presupuestos')
-        .update({ nota_interna: valor || null })
-        .eq('id', id);
-      if (error) throw error;
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['presupuesto', id] });
-      refetchPresupuesto();
-      toast.success('Nota interna guardada');
-    },
-    onError: (error) => toast.error(error.message),
-  });
-
   const handleVerPdfTraducido = async () => {
     try {
       if (presupuesto) await conAvisoDescarga(() => verPdfPresupuestoTraducido(presupuesto), toast);
@@ -764,6 +744,107 @@ export function DocumentoDetalleInline({
       />
     );
   }
+
+
+  // Cabecera de obra de la ficha de presupuesto (diseño elegido por Gabriel el 2026-12-11, propuesta 8):
+  // plan de pago arriba del todo y cuatro tarjetas (estado y firma, dinero, siguiente paso, cliente).
+  const cabeceraObra = () => {
+    if (!presupuesto) return null;
+    const total = calcularTotales(presupuesto.lineas).totalConIva;
+    const cobrado = (facturasCobro ?? [])
+      .filter((f) => f.tipo !== 'rectificativa')
+      .reduce((s, f) => s + (f.monto_pagado ?? 0), 0);
+    const eventoFirma = (eventos ?? []).find((e) => e.evento.startsWith('Firmado'));
+    const pendientes = (registro ?? []).filter((e) => e.tipo === 'pendiente' && !e.resuelto);
+    const faltantes = camposContactoFaltantes({
+      nombre: presupuesto.cliente_nombre,
+      telefono: presupuesto.cliente_tel,
+      direccion: presupuesto.cliente_dir,
+      email: presupuesto.cliente_email,
+    });
+    const tarjeta = 'bg-surface border border-gray-200 rounded-sm p-3.5 min-w-0';
+    const etiqueta = 'text-xs uppercase tracking-wide text-gray-500';
+    return (
+      <>
+        {plazos.length > 0 && (
+          <section className="bg-surface border border-gray-200 rounded-sm p-3.5 mb-3">
+            <p className={`${etiqueta} mb-2`}>Plan de pago</p>
+            <div className="grid gap-2.5" style={{ gridTemplateColumns: `repeat(auto-fit, minmax(200px, 1fr))` }}>
+              {plazos.map((e) => {
+                const primerPendiente = plazos.find((x) => !x.factura)?.indice === e.indice;
+                return (
+                  <div
+                    key={e.indice}
+                    className={`flex items-center justify-between gap-2 text-sm border rounded-sm px-3 py-2 ${e.factura ? 'border-brand-hover bg-brand-light/50' : 'border-gray-200'}`}
+                  >
+                    <div className="min-w-0">
+                      <p className="font-medium text-gray-800 truncate">{e.plazo.concepto}</p>
+                      <p className={`text-xs ${e.factura ? 'text-brand' : e.vencido ? 'text-amber-700' : 'text-gray-400'}`}>
+                        {e.factura
+                          ? `Facturado · ${e.factura.numero ?? ''}`
+                          : e.plazo.fecha_prevista
+                            ? `${e.vencido ? 'Tocaba facturar el' : 'Previsto para el'} ${fechaCorta(e.plazo.fecha_prevista)}`
+                            : e.esUltimo
+                              ? 'Con la factura final'
+                              : 'Pendiente de facturar'}
+                      </p>
+                    </div>
+                    <div className="flex flex-col items-end gap-1 shrink-0">
+                      <span className="text-sm font-medium text-gray-900 tabular-nums">{formatearPrecio(e.plazo.importe)}</span>
+                      {!e.factura && !e.esUltimo && primerPendiente && (
+                        <Button size="sm" variant="secondary" onClick={() => abrirAcompte(e.indice)}>
+                          Facturar
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        )}
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 mb-4">
+          <div className={tarjeta}>
+            <p className={etiqueta}>Estado y firma</p>
+            <p className="text-sm font-semibold text-gray-900 mt-1">
+              {presupuesto.estado}
+              {eventoFirma ? ` · firmado el ${fechaCorta(eventoFirma.created_at.slice(0, 10))}` : ''}
+            </p>
+            <p className="text-xs text-gray-500">
+              {presupuesto.firmado ? 'Firma electrónica (Documenso)' : `Válido hasta el ${fechaCorta(presupuesto.fecha_validez)}`}
+            </p>
+          </div>
+          <div className={tarjeta}>
+            <p className={etiqueta}>Dinero</p>
+            <p className="text-lg font-semibold text-gray-900 mt-0.5 tabular-nums">
+              {formatearPrecio(cobrado)} <span className="text-xs font-normal text-gray-500">de {formatearPrecio(total)}</span>
+            </p>
+            <div className="h-1.5 bg-gray-100 rounded-full overflow-hidden mt-1">
+              <div className="h-full bg-brand" style={{ width: `${Math.min(100, total > 0 ? (cobrado / total) * 100 : 0)}%` }} />
+            </div>
+          </div>
+          <div className={`${tarjeta} ${pendientes.length ? 'bg-amber-50/60 border-amber-200' : ''}`}>
+            <p className={`${etiqueta} ${pendientes.length ? 'text-amber-800' : ''}`}>Siguiente paso</p>
+            <p className="text-sm font-semibold text-gray-900 mt-1 truncate">{pendientes[0]?.titulo ?? 'Nada pendiente'}</p>
+            {pendientes.length > 1 && <p className="text-xs text-gray-500">y {pendientes.length - 1} pendiente(s) más</p>}
+          </div>
+          <button
+            onClick={() => cliente && setClienteAbierto(true)}
+            className={`${tarjeta} text-left ${cliente ? 'hover:border-brand' : 'cursor-default'}`}
+          >
+            <p className={etiqueta}>Cliente</p>
+            <p className="text-sm font-semibold text-gray-900 mt-1 truncate">{presupuesto.cliente_nombre || '—'}</p>
+            <p className="text-xs text-gray-500 truncate">{presupuesto.cliente_tel || presupuesto.cliente_email || '—'}</p>
+            {faltantes.length > 0 && (
+              <p className="text-xs text-amber-700 mt-1 flex items-center gap-1">
+                <AlertTriangle size={12} className="shrink-0" /> Faltan: {faltantes.join(', ')}
+              </p>
+            )}
+          </button>
+        </div>
+      </>
+    );
+  };
 
   const numero = doc.numero ?? '—';
   const titulo = doc.titulo ?? '';
@@ -1022,7 +1103,14 @@ export function DocumentoDetalleInline({
         </div>
       </Modal>
 
-      <div className="grid grid-cols-1 lg:grid-cols-[1fr_360px] gap-5 items-start">
+      {tipo === 'presupuesto' && presupuesto && cabeceraObra()}
+      <div
+        className={`grid grid-cols-1 gap-5 items-start ${tipo === 'presupuesto' ? 'lg:grid-cols-[400px_minmax(0,1fr)]' : 'lg:grid-cols-[1fr_360px]'}`}
+      >
+        {tipo === 'presupuesto' && presupuesto && (
+          <RegistroPresupuesto presupuestoId={id} eventos={eventos ?? []} />
+        )}
+        <div className={tipo === 'presupuesto' ? 'flex flex-col gap-4' : 'contents'}>
         <div>
           {tipo === 'presupuesto' ? (
             <PresupuestoPreview presupuesto={presupuesto!} />
@@ -1032,85 +1120,10 @@ export function DocumentoDetalleInline({
         </div>
 
         <div className="flex flex-col gap-4">
-          {tipo === 'presupuesto' && presupuesto && (
-            <section className="bg-surface border border-gray-200 rounded-sm p-3.5">
-              <p className="text-xs font-semibold uppercase tracking-wide text-gray-400 mb-2 flex items-center gap-1.5">
-                <StickyNote size={13} />
-                Nota interna (no sale en el PDF)
-              </p>
-              <EditorTexto
-                value={notaInternaLocal}
-                onChange={setNotaInternaLocal}
-                placeholder="Recordatorios, referencias a otros presupuestos, pendientes con Gabriel... nunca de cara al cliente."
-                rows={3}
-                idioma="es"
-              />
-              {notaInternaLocal !== (presupuesto.nota_interna ?? '') && (
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  className="mt-2"
-                  onClick={() => notaInternaMutation.mutate(notaInternaLocal)}
-                  disabled={notaInternaMutation.isPending}
-                >
-                  {notaInternaMutation.isPending ? 'Guardando...' : 'Guardar nota interna'}
-                </Button>
-              )}
-            </section>
-          )}
-
           {tipo === 'presupuesto' && presupuesto?.avenant_de_id && (
             <section className="bg-brand-light border border-gray-200 rounded-sm p-3.5 text-sm text-gray-700">
               Avenant: se firma aparte y su importe se factura con la factura final del presupuesto
               original (sin acomptes propios). Ábrelo desde «Relaciones».
-            </section>
-          )}
-
-          {plazos.length > 0 && (
-            <section className="bg-surface border border-gray-200 rounded-sm p-3.5">
-              <p className="text-xs font-semibold uppercase tracking-wide text-gray-400 mb-2">
-                Plan de pago
-              </p>
-              <div className="flex flex-col gap-1.5">
-                {plazos.map((e) => {
-                  const primerPendiente = plazos.find((x) => !x.factura)?.indice === e.indice;
-                  return (
-                    <div
-                      key={e.indice}
-                      className="flex items-center justify-between gap-2 text-sm border border-gray-200 rounded-sm px-3 py-1.5"
-                    >
-                      <div className="min-w-0">
-                        <p className="font-medium text-gray-800 truncate">{e.plazo.concepto}</p>
-                        <p
-                          className={`text-xs ${e.factura ? 'text-brand' : e.vencido ? 'text-amber-700' : 'text-gray-400'}`}
-                        >
-                          {e.factura
-                            ? `Facturado · ${e.factura.numero ?? ''}`
-                            : e.plazo.fecha_prevista
-                              ? `${e.vencido ? 'Tocaba facturar el' : 'Previsto para el'} ${fechaCorta(e.plazo.fecha_prevista)}`
-                              : e.esUltimo
-                                ? 'Con la factura final'
-                                : 'Pendiente de facturar'}
-                        </p>
-                      </div>
-                      <div className="flex items-center gap-2 shrink-0">
-                        <span className="text-xs text-gray-600">
-                          {formatearPrecio(e.plazo.importe)}
-                        </span>
-                        {!e.factura && !e.esUltimo && primerPendiente && (
-                          <Button
-                            size="sm"
-                            variant="secondary"
-                            onClick={() => abrirAcompte(e.indice)}
-                          >
-                            Facturar
-                          </Button>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
             </section>
           )}
 
@@ -1136,6 +1149,7 @@ export function DocumentoDetalleInline({
             )}
           </section>
 
+          {tipo === 'factura' && (
           <section className="bg-surface border border-gray-200 rounded-sm p-3.5">
             <p className="text-xs font-semibold uppercase tracking-wide text-gray-400 mb-3">
               Eventos
@@ -1167,7 +1181,9 @@ export function DocumentoDetalleInline({
               </ol>
             )}
           </section>
+          )}
 
+          {tipo === 'factura' && (
           <section className="bg-surface border border-gray-200 rounded-sm p-3.5">
             <p className="text-xs font-semibold uppercase tracking-wide text-gray-400 mb-2">
               Cliente
@@ -1193,23 +1209,8 @@ export function DocumentoDetalleInline({
                 </p>
               </div>
             )}
-            {tipo === 'presupuesto' &&
-              (() => {
-                const faltantes = camposContactoFaltantes({
-                  nombre: doc.cliente_nombre,
-                  telefono: doc.cliente_tel,
-                  direccion: doc.cliente_dir,
-                  email: doc.cliente_email,
-                });
-                if (faltantes.length === 0) return null;
-                return (
-                  <p className="bg-amber-50 border border-amber-200 text-amber-800 text-xs rounded-sm px-2.5 py-1.5 mt-2 flex items-center gap-2">
-                    <AlertTriangle size={13} className="shrink-0" />
-                    Faltan datos de contacto: {faltantes.join(', ')}.
-                  </p>
-                );
-              })()}
           </section>
+          )}
 
           {tipo === 'presupuesto' && presupuesto && (
             <section className="bg-surface border border-gray-200 rounded-sm p-3.5">
@@ -1254,6 +1255,7 @@ export function DocumentoDetalleInline({
               )}
             </section>
           )}
+        </div>
         </div>
       </div>
 

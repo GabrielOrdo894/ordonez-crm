@@ -37,7 +37,9 @@ export function estadoPlazos(
   const final = facturas.find((f) => f.tipo === 'normal') ?? null;
   return plan.map((plazo, indice) => {
     const esUltimo = indice === plan.length - 1;
-    const factura = acomptes[indice] ?? (esUltimo ? final : null);
+    // El último plazo va siempre con la factura final: un acompte extra (p. ej. un cobro de más que
+    // se descuenta al final, P-2026-0097) no lo cubre (2026-12-11).
+    const factura = esUltimo ? final : (acomptes[indice] ?? null);
     return {
       indice,
       plazo,

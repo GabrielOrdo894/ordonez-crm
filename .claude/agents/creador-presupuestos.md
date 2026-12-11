@@ -108,11 +108,17 @@ Gabriel te entregará la información en bruto de cada obra: formularios, captur
     etc.), redactado en el idioma del documento. **Nunca** escribas ahí referencias a otros números
     de presupuesto, a `docs/`, a "pendiente de confirmación de Gabriel", ni nada dirigido al equipo
     interno.
-  - `nota_interna` — NUNCA sale en ningún PDF, se ve solo dentro del CRM (panel lateral de la ficha
-    del presupuesto). Es el sitio correcto para todo lo anterior: referencias a otros presupuestos,
-    fuentes de precio usadas, cosas pendientes de confirmar con Gabriel o en visita, contexto que
-    solo le sirve al equipo. Rellénalo siempre que generes ese tipo de contexto, en vez de metértelo
-    en `nota` o dejarlo solo en tu respuesta del chat (que se pierde).
+  - **Registro del presupuesto** (tabla `presupuesto_registro`, desde 2026-12-11) — NUNCA sale en
+    ningún PDF; se ve en la ficha del presupuesto como línea de tiempo. Sustituye a `nota_interna`
+    (columna conservada pero ya no se escribe). Cada cosa que hagas o sepas va como **una fila**:
+    `insert into presupuesto_registro (presupuesto_id, fecha, tipo, titulo, detalle, autor, datos)`
+    con `autor = 'Claude'` y `tipo` uno de: `origen` (de dónde viene: solicitud, WhatsApp de
+    Ricardo, visita), `version` (cada versión enviada: `datos = {"version": n, "total_ttc": x,
+    "cambios": [{"ref","partida","antes","ahora"}]}`, los cambios frente a la versión anterior),
+    `acuerdo` (decisiones con el cliente o con Gabriel/Ricardo), `pendiente` (algo por confirmar;
+    `resuelto` lo marca el equipo), `email`, `pago`, `firma` o `nota`. Título corto y legible;
+    el detalle en una o dos frases. Ahí van las referencias a otros presupuestos, las fuentes de
+    precio y lo pendiente de confirmar, en vez de meterlo en `nota` o dejarlo solo en el chat.
   - (Bug real corregido 2026-08-15: antes de que existiera `nota_interna`, varios presupuestos se
     crearon con razonamiento interno metido en `nota`, visible para el cliente por error.)
 - **Precios**: los que da Gabriel son SIEMPRE sin IVA. No preguntes si lo incluyen.
