@@ -8,6 +8,12 @@
 // (hallazgo real de Gabriel: presupuestos enviados sin el enlace de firma y sin ningún aviso al
 // firmarse). Ambos pasos son best-effort: si fallan, se loguean pero no revierten el
 // firmado/Aceptado ya guardado, que es lo importante.
+//
+// Versiones (2026-12-12): el sobre se busca primero en presupuesto_versiones. Si es el de la versión en curso,
+// flujo normal y además marcar_version_aceptada. Si es el de una PROPUESTA posterior a la aceptación, la
+// promueve aunque el presupuesto ya estuviera firmado (decisión de Gabriel: la versión nueva firmada sustituye
+// a la firmada), con el nombre y la fecha de la firma nueva; el estado ya era Aceptado, así que el acompte
+// automático no vuelve a saltar. El sobre de una versión antigua se ignora y el evento nombra esa versión.
 import { createClient, type SupabaseClient } from 'jsr:@supabase/supabase-js@2';
 import { SMTPClient } from 'https://deno.land/x/denomailer/mod.ts';
 import { codificarCabeceraMime, limpiarHtmlCorreo } from '../_shared/correo.ts';
@@ -224,6 +230,44 @@ async function avisarFirmaPorEmail(
   await enviarSmtp([REMITENTE_BASE], asunto, cuerpo);
 }
 
+// PDF firmado y avisos por email tras una firma (best-effort: la firma ya quedó guardada pase lo que pase).
+async function efectosTrasFirma(
+  supabase: SupabaseClient,
+  presupuesto: {
+    id: string;
+    numero: string | null;
+    cliente_nombre: string | null;
+    cliente_email: string | null;
+    idioma: string | null;
+    documenso_envelope_id: string | null;
+  },
+  firmaNombre: string | null,
+): Promise<void> {
+  const apiKey = Deno.env.get('DOCUMENSO_API_KEY');
+  let pdfPath: string | null = null;
+  if (apiKey) {
+    try {
+      pdfPath = await descargarYGuardarPdfFirmado(supabase, presupuesto, apiKey);
+    } catch (err) {
+      console.error('No se pudo descargar/guardar el PDF firmado:', err instanceof Error ? err.message : err);
+    }
+  } else {
+    console.error('Falta el secreto DOCUMENSO_API_KEY — no se pudo descargar el PDF firmado');
+  }
+  try {
+    await avisarFirmaPorEmail(presupuesto, firmaNombre);
+  } catch (err) {
+    console.error('No se pudo avisar por email de la firma:', err instanceof Error ? err.message : err);
+  }
+  if (pdfPath) {
+    try {
+      await avisarFirmaAlClientePorEmail(supabase, presupuesto, pdfPath);
+    } catch (err) {
+      console.error('No se pudo avisar al cliente por email de la firma:', err instanceof Error ? err.message : err);
+    }
+  }
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
 
@@ -262,19 +306,35 @@ Deno.serve(async (req: Request) => {
   // no debe poder marcarse Aceptado/firmado mientras sigue oculto ahí — quedaría "aceptado y
   // firmado" de verdad sin que nadie lo vea salvo que entre a la papelera a propósito (bug real
   // corregido 2026-08-18).
+  // Versiones: el sobre se busca primero en presupuesto_versiones (cada versión guarda el suyo).
+  let version: { id: string; presupuesto_id: string; etiqueta: string; orden: number } | null = null;
+  if (envelopeId) {
+    const { data: versiones, error: errorVersion } = await supabase
+      .from('presupuesto_versiones')
+      .select('id, presupuesto_id, etiqueta, orden')
+      .eq('documenso_envelope_id', envelopeId)
+      .order('orden', { ascending: false })
+      .limit(1);
+    if (errorVersion) return jsonResponse({ error: errorVersion.message }, 500);
+    version = versiones?.[0] ?? null;
+  }
+
   const busqueda = supabase
     .from('presupuestos')
-    .select('id, numero, visita_id, cliente_nombre, cliente_email, idioma, firmado, documenso_envelope_id, estado')
+    .select(
+      'id, numero, visita_id, cliente_nombre, cliente_email, idioma, firmado, documenso_envelope_id, estado, version_id, version_aceptada_id',
+    )
     .is('eliminado_en', null)
     .limit(1);
-  const { data: presupuestos, error: buscarError } = externalId
-    ? await busqueda.eq('id', externalId)
-    : await busqueda.eq('documenso_envelope_id', envelopeId);
+  const { data: presupuestos, error: buscarError } = version
+    ? await busqueda.eq('id', version.presupuesto_id)
+    : externalId
+      ? await busqueda.eq('id', externalId)
+      : await busqueda.eq('documenso_envelope_id', envelopeId);
   if (buscarError) return jsonResponse({ error: buscarError.message }, 500);
 
   const presupuesto = presupuestos?.[0];
   if (!presupuesto) return jsonResponse({ ok: true, ignorado: 'presupuesto no encontrado' });
-  if (presupuesto.firmado) return jsonResponse({ ok: true, ignorado: 'ya estaba firmado' });
   // Un presupuesto ya Rechazado a mano no debe revertirse a Aceptado solo porque el cliente firma
   // más tarde con un enlace todavía activo (nunca se cancela el envelope en Documenso al rechazar,
   // no existe esa integración) — hallazgo real de seguridad/negocio, auditoría 2026-09-21: caso
@@ -289,6 +349,68 @@ Deno.serve(async (req: Request) => {
     if (errorEventoIgnorado) console.error('No se pudo registrar el evento de firma ignorada:', errorEventoIgnorado.message);
     return jsonResponse({ ok: true, ignorado: 'presupuesto ya estaba Rechazado, no se sobrescribe' });
   }
+
+  const registrarEventoPresupuesto = async (evento: string) => {
+    const { error } = await supabase
+      .from('documento_eventos')
+      .insert({ documento_tipo: 'presupuesto', documento_id: presupuesto.id, evento });
+    if (error) console.error('No se pudo registrar el evento:', error.message);
+  };
+
+  if (version && version.id !== presupuesto.version_id) {
+    let aceptada: { id: string; etiqueta: string; orden: number } | null = null;
+    if (presupuesto.version_aceptada_id) {
+      const { data: filaAceptada, error: errorAceptada } = await supabase
+        .from('presupuesto_versiones')
+        .select('id, etiqueta, orden')
+        .eq('id', presupuesto.version_aceptada_id)
+        .maybeSingle();
+      if (errorAceptada) return jsonResponse({ error: errorAceptada.message }, 500);
+      aceptada = filaAceptada;
+    }
+    const esPropuesta = presupuesto.estado === 'Aceptado' && !!aceptada && version.orden > aceptada.orden;
+    if (!esPropuesta) {
+      await registrarEventoPresupuesto(
+        `Firma recibida en el enlace de la ${version.etiqueta}, que ya no es la versión en curso — IGNORADA. Revisar a mano con el cliente.`,
+      );
+      return jsonResponse({ ok: true, ignorado: `firma de la ${version.etiqueta}, que no es la versión en curso` });
+    }
+
+    // Propuesta firmada: sustituye a la versión aceptada (y a su firma, si la tenía).
+    const { error: errorPromover } = await supabase.rpc('marcar_version_aceptada', {
+      p_presupuesto: presupuesto.id,
+      p_envelope: envelopeId,
+      p_version: version.id,
+    });
+    if (errorPromover) return jsonResponse({ error: errorPromover.message }, 500);
+    const { error: errorFirma } = await supabase
+      .from('presupuestos')
+      .update({
+        firmado: true,
+        firma_nombre: firmaNombre,
+        firma_fecha: new Date().toISOString(),
+        firma_metodo: 'documenso',
+        documenso_estado: 'COMPLETED',
+      })
+      .eq('id', presupuesto.id);
+    if (errorFirma) return jsonResponse({ error: errorFirma.message }, 500);
+    if (presupuesto.visita_id) {
+      const { error: errorNota } = await supabase.from('notas_cliente').insert({
+        visita_id: presupuesto.visita_id,
+        tipo: 'sistema',
+        texto: `Presupuesto ${presupuesto.numero ?? ''}: el cliente firmó la ${version.etiqueta} con Documenso, que sustituye a la ${aceptada?.etiqueta ?? 'versión anterior'}`,
+        autor: 'Sistema',
+      });
+      if (errorNota) console.error('No se pudo registrar la nota de sistema de la firma:', errorNota.message);
+    }
+    await registrarEventoPresupuesto(
+      `Firmada electrónicamente la ${version.etiqueta} (Documenso) — sustituye a la ${aceptada?.etiqueta ?? 'versión anterior'}`,
+    );
+    await efectosTrasFirma(supabase, { ...presupuesto, documenso_envelope_id: envelopeId }, firmaNombre);
+    return jsonResponse({ ok: true, promovida: version.etiqueta });
+  }
+
+  if (presupuesto.firmado) return jsonResponse({ ok: true, ignorado: 'ya estaba firmado' });
 
   // Firma de un enlace que ya no es el vigente (se regeneró el enlace tras cambiar el presupuesto):
   // no acepta el presupuesto con unas líneas que el cliente no firmó (auditoría 2026-10-01). Solo se
@@ -320,6 +442,13 @@ Deno.serve(async (req: Request) => {
     })
     .eq('id', presupuesto.id);
   if (updateError) return jsonResponse({ error: updateError.message }, 500);
+
+  // Versión aceptada = la versión en curso (la que corresponde a este sobre).
+  const { error: errorVersionAceptada } = await supabase.rpc('marcar_version_aceptada', {
+    p_presupuesto: presupuesto.id,
+    p_envelope: envelopeId,
+  });
+  if (errorVersionAceptada) console.error('No se pudo marcar la versión aceptada:', errorVersionAceptada.message);
 
   // Registros secundarios: un fallo no revierte la firma ya guardada, pero ahora queda en el log de la
   // función en vez de perderse en silencio (auditoría 2026-09-26).
@@ -363,29 +492,7 @@ Deno.serve(async (req: Request) => {
   await registrarFunnelPresupuesto('presupuesto_aceptado');
 
   // Best-effort: el presupuesto ya quedó firmado/Aceptado arriba pase lo que pase aquí abajo.
-  const apiKey = Deno.env.get('DOCUMENSO_API_KEY');
-  let pdfPath: string | null = null;
-  if (apiKey) {
-    try {
-      pdfPath = await descargarYGuardarPdfFirmado(supabase, presupuesto, apiKey);
-    } catch (err) {
-      console.error('No se pudo descargar/guardar el PDF firmado:', err instanceof Error ? err.message : err);
-    }
-  } else {
-    console.error('Falta el secreto DOCUMENSO_API_KEY — no se pudo descargar el PDF firmado');
-  }
-  try {
-    await avisarFirmaPorEmail(presupuesto, firmaNombre);
-  } catch (err) {
-    console.error('No se pudo avisar por email de la firma:', err instanceof Error ? err.message : err);
-  }
-  if (pdfPath) {
-    try {
-      await avisarFirmaAlClientePorEmail(supabase, presupuesto, pdfPath);
-    } catch (err) {
-      console.error('No se pudo avisar al cliente por email de la firma:', err instanceof Error ? err.message : err);
-    }
-  }
+  await efectosTrasFirma(supabase, presupuesto, firmaNombre);
 
   // El pipeline ya se sincroniza solo: el UPDATE de `presupuestos.estado` de más arriba dispara el
   // trigger `pipeline_sync_presupuestos` (migración `pipeline_recalculo_automatico_trigger`,

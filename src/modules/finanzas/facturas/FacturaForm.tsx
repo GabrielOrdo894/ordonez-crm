@@ -47,6 +47,7 @@ import {
 import type { Factura, NuevaFactura, Linea, TipoFactura } from './types';
 import type { Presupuesto } from '../presupuestos/types';
 import { hoyLocalIso, sumarDiasIso, diasEntreIso, opcionesPlazoConActual } from '../../../lib/fechas';
+import { marcarVersionEnCursoAceptada } from '../presupuestos/versionesAcciones';
 import { formatearPrecio, admitePrecioNegativo, lineaInvalida } from '../lineas';
 
 // Fechas en hora local y aritmética de días sin zona horaria (src/lib/fechas.ts): la versión local
@@ -490,6 +491,7 @@ export function FacturaForm({
           if (aceptado) {
             await registrarEventoFunnel('presupuesto_aceptado', { presupuestoId: form.presupuesto_id });
             await congelarTerminosCondicionesPorId(form.presupuesto_id);
+            await marcarVersionEnCursoAceptada(form.presupuesto_id);
           }
         } catch (error) {
           avisar(`Factura ${numero} creada, pero no se pudo actualizar el presupuesto`, error);

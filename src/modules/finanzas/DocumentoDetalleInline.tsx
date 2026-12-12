@@ -50,6 +50,10 @@ import type { Presupuesto } from './presupuestos/types';
 import type { Linea } from './lineas';
 import { calcularTotales, formatearPrecio } from './lineas';
 import { RegistroPresupuesto, useRegistroPresupuesto } from './presupuestos/RegistroPresupuesto';
+import { VersionesPresupuesto, useVersionesPresupuesto } from './presupuestos/VersionesPresupuesto';
+import { presupuestoConVersion } from './presupuestos/versiones';
+import { invalidarPresupuesto, marcarVersionEnCursoAceptada } from './presupuestos/versionesAcciones';
+import type { VersionPresupuesto } from './presupuestos/types';
 import { FacturaPreview } from './facturas/FacturaPreview';
 import { FacturaForm } from './facturas/FacturaForm';
 import { RegistrarPagoModal } from './facturas/RegistrarPagoModal';
@@ -110,6 +114,9 @@ export function DocumentoDetalleInline({
   } | null>(null);
   const [registrandoPago, setRegistrandoPago] = useState(false);
   const [clienteAbierto, setClienteAbierto] = useState(false);
+  // Versiones (2026-12-12): versión elegida en los chips (solo lectura) y propuesta que se está editando.
+  const [versionVista, setVersionVista] = useState<string | null>(null);
+  const [propuestaEditando, setPropuestaEditando] = useState<VersionPresupuesto | null>(null);
 
   const { data: presupuesto, refetch: refetchPresupuesto } = useQuery({
     queryKey: ['presupuesto', id],
@@ -232,6 +239,7 @@ export function DocumentoDetalleInline({
   });
 
   const { data: registro } = useRegistroPresupuesto(tipo === 'presupuesto' ? id : undefined);
+  const { data: versiones } = useVersionesPresupuesto(tipo === 'presupuesto' ? id : undefined);
 
   const { data: relaciones } = useQuery({
     queryKey: [
@@ -426,7 +434,10 @@ export function DocumentoDetalleInline({
       }
       const { error } = await supabase.from('presupuestos').update({ estado }).eq('id', id);
       if (error) throw error;
-      if (estado === 'Aceptado' && presupuesto) await congelarTerminosCondiciones(presupuesto);
+      if (estado === 'Aceptado' && presupuesto) {
+        await congelarTerminosCondiciones(presupuesto);
+        await marcarVersionEnCursoAceptada(id);
+      }
       if (presupuesto?.visita_id) {
         await notaSistema(
           presupuesto.visita_id,
@@ -437,12 +448,14 @@ export function DocumentoDetalleInline({
       await registrarEtapaPresupuestoConBackfill(estado, id);
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['presupuestos'] });
-      queryClient.invalidateQueries({ queryKey: ['documento_eventos', 'presupuesto', id] });
+      invalidarPresupuesto(queryClient, id);
       refetchPresupuesto();
       toast.success('Estado actualizado');
     },
-    onError: (error) => toast.error(error.message),
+    onError: (error) => {
+      invalidarPresupuesto(queryClient, id);
+      toast.error(error.message);
+    },
   });
 
   // Cancela una petición de reseña programada por resena-automatica antes de que el cron la envíe
@@ -667,6 +680,19 @@ export function DocumentoDetalleInline({
 
   if (!doc) return volver();
 
+  if (propuestaEditando && presupuesto) {
+    return (
+      <PresupuestoForm
+        presupuesto={presupuestoConVersion(presupuesto, propuestaEditando)}
+        propuesta={propuestaEditando}
+        onClose={() => {
+          setPropuestaEditando(null);
+          invalidarPresupuesto(queryClient, id);
+        }}
+      />
+    );
+  }
+
   if (editando) {
     if (tipo === 'presupuesto') {
       return (
@@ -674,6 +700,7 @@ export function DocumentoDetalleInline({
           presupuesto={presupuesto}
           onClose={() => {
             setEditando(false);
+            invalidarPresupuesto(queryClient, id);
             refetchPresupuesto();
           }}
         />
@@ -1111,9 +1138,33 @@ export function DocumentoDetalleInline({
           <RegistroPresupuesto presupuestoId={id} eventos={eventos ?? []} />
         )}
         <div className={tipo === 'presupuesto' ? 'flex flex-col gap-4' : 'contents'}>
+        {tipo === 'presupuesto' && presupuesto && (
+          <VersionesPresupuesto
+            presupuesto={presupuesto}
+            versiones={versiones ?? []}
+            registro={registro ?? []}
+            facturas={(facturasCobro ?? []).map((f) => ({ tipo: f.tipo, numero: f.numero ?? null }))}
+            fechaAceptacion={
+              (eventos ?? []).find(
+                (e) => e.evento.startsWith('Firmado') || e.evento.startsWith('Marcado como Aceptado'),
+              )?.created_at ?? null
+            }
+            seleccionada={versionVista}
+            onSeleccionar={setVersionVista}
+            onEditarPropuesta={(v) => {
+              setVersionVista(null);
+              setPropuestaEditando(v);
+            }}
+          />
+        )}
         <div>
           {tipo === 'presupuesto' ? (
-            <PresupuestoPreview presupuesto={presupuesto!} />
+            <PresupuestoPreview
+              presupuesto={(() => {
+                const v = (versiones ?? []).find((x) => x.id === versionVista);
+                return v ? presupuestoConVersion(presupuesto!, v) : presupuesto!;
+              })()}
+            />
           ) : (
             <FacturaPreview factura={factura!} />
           )}

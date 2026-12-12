@@ -447,6 +447,9 @@ los casos reales de cada una están en `docs/historial-decisiones.md` (1.000+ l�
 - Registro del presupuesto (`presupuesto_registro`): lo interno de cada presupuesto (origen, versiones con sus
   cambios, acuerdos, pendientes, pagos, emails) va como entradas con fecha, tipo y autor; ya no en `nota_interna`.
   Al tocar un presupuesto, añade la entrada correspondiente.
+- Versiones (`presupuesto_versiones`): la fila de `presupuestos` es la versión en curso; cada versión se congela
+  con la RPC `congelar_version_presupuesto` (también desde Claude). Después de aceptar, un cambio de importes es
+  una propuesta que no toca lo aceptado hasta `marcar_version_aceptada` (a mano o al firmarla en Documenso).
 - Traducción interna ES↔FR (`traduccion`, con bloque `fuente`): solo texto libre, nunca precios ni T&C; el PDF
   traducido lleva la franja de aviso y no se envía al cliente. Se regenera al cambiar lo traducido.
 - Avenants: presupuesto con `avenant_de_id`, número `<original>-A<n>`, sin acomptes ni factura propios.

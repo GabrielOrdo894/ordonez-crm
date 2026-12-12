@@ -113,12 +113,22 @@ Gabriel te entregará la información en bruto de cada obra: formularios, captur
     (columna conservada pero ya no se escribe). Cada cosa que hagas o sepas va como **una fila**:
     `insert into presupuesto_registro (presupuesto_id, fecha, tipo, titulo, detalle, autor, datos)`
     con `autor = 'Claude'` y `tipo` uno de: `origen` (de dónde viene: solicitud, WhatsApp de
-    Ricardo, visita), `version` (cada versión enviada: `datos = {"version": n, "total_ttc": x,
-    "cambios": [{"ref","partida","antes","ahora"}]}`, los cambios frente a la versión anterior),
+    Ricardo, visita), `version` (NO la insertes a mano: la escribe `congelar_version_presupuesto`, ver
+    abajo),
     `acuerdo` (decisiones con el cliente o con Gabriel/Ricardo), `pendiente` (algo por confirmar;
     `resuelto` lo marca el equipo), `email`, `pago`, `firma` o `nota`. Título corto y legible;
     el detalle en una o dos frases. Ahí van las referencias a otros presupuestos, las fuentes de
     precio y lo pendiente de confirmar, en vez de meterlo en `nota` o dejarlo solo en el chat.
+  - **Versiones** (tabla `presupuesto_versiones`, desde 2026-12-12): cada versión guarda el documento
+    entero (líneas, plan, nota, traducción, T&C) y la ficha deja verla, descargarla y volver a ella.
+    Justo después de insertar el borrador, y otra vez cada vez que cambies líneas, precios, IVA o
+    plan de pago de un presupuesto ya enviado, congela la versión con
+    `select congelar_version_presupuesto('<id>', 'V<n>', '<motivo corto>', 'Claude', '<cambios jsonb>'::jsonb);`
+    (`V1` al crear; luego `V2`, o `V2.1` si es un ajuste menor; `cambios` = `[{"ref","partida","antes","ahora"}]`
+    frente a la versión anterior, o `null`). Ella misma escribe la entrada `version` del registro. Si el
+    presupuesto ya está **Aceptado**, no toques la fila: pasa el contenido nuevo como sexto parámetro
+    (`p_contenido`, jsonb con las columnas del documento) para guardarlo como **propuesta**, y avisa a
+    Gabriel. Con factura final emitida no se crean versiones.
   - (Bug real corregido 2026-08-15: antes de que existiera `nota_interna`, varios presupuestos se
     crearon con razonamiento interno metido en `nota`, visible para el cliente por error.)
 - **Precios**: los que da Gabriel son SIEMPRE sin IVA. No preguntes si lo incluyen.

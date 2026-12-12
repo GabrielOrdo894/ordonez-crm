@@ -2,6 +2,12 @@
 // lo distribuye para firma y guarda el enlace de firma en la fila del presupuesto.
 // Invocada por el frontend vía supabase.functions.invoke('documenso-crear-envelope')
 // desde src/lib/documenso.ts.
+//
+// Versiones (2026-12-12): sin `versionId` el sobre es el de la versión en curso y se guarda en la fila del
+// presupuesto y en su versión (presupuestos.version_id), para que documenso-webhook sepa qué versión se firmó.
+// Con `versionId` es el sobre de una PROPUESTA posterior a la aceptación: se guarda solo en esa versión, se
+// cancela solo el sobre anterior de esa propuesta y se permite aunque el presupuesto ya esté firmado (si el
+// cliente firma la propuesta, sustituye a la versión firmada).
 import { createClient } from 'jsr:@supabase/supabase-js@2';
 import { esLlamadaAutorizada } from '../_shared/autorizacion.ts';
 
@@ -55,7 +61,7 @@ Deno.serve(async (req: Request) => {
     const apiKey = Deno.env.get('DOCUMENSO_API_KEY');
     if (!apiKey) return jsonResponse({ error: 'Falta el secreto DOCUMENSO_API_KEY en la Edge Function' }, 500);
 
-    const { presupuestoId, numero, clienteNombre, clienteEmail, pdfBase64, campoFirma, regenerar } = await req.json();
+    const { presupuestoId, numero, clienteNombre, clienteEmail, pdfBase64, campoFirma, regenerar, versionId } = await req.json();
     if (!presupuestoId || !clienteEmail || !pdfBase64) {
       return jsonResponse({ error: 'Faltan datos: presupuestoId, clienteEmail o pdfBase64' }, 400);
     }
@@ -72,16 +78,38 @@ Deno.serve(async (req: Request) => {
     // se reutiliza el existente en vez de crear otro.
     const { data: existente, error: errorExistente } = await supabase
       .from('presupuestos')
-      .select('documenso_envelope_id, documenso_signing_url, firmado')
+      .select('documenso_envelope_id, documenso_signing_url, firmado, version_id, version_aceptada_id')
       .eq('id', presupuestoId)
       .maybeSingle();
     if (errorExistente) return jsonResponse({ error: errorExistente.message }, 500);
-    // También al regenerar: un presupuesto firmado no se vuelve a mandar a firmar.
-    if (existente?.firmado) return jsonResponse({ error: 'Este presupuesto ya está firmado' }, 409);
-    if (!regenerar && existente?.documenso_envelope_id && existente?.documenso_signing_url) {
-      return jsonResponse({ signingUrl: existente.documenso_signing_url, envelopeId: existente.documenso_envelope_id });
+    if (!existente) return jsonResponse({ error: 'Presupuesto no encontrado' }, 404);
+
+    let envelopeAnterior: string | null;
+    if (versionId) {
+      const { data: version, error: errorVersion } = await supabase
+        .from('presupuesto_versiones')
+        .select('id, etiqueta, documenso_envelope_id, documenso_signing_url')
+        .eq('id', versionId)
+        .eq('presupuesto_id', presupuestoId)
+        .maybeSingle();
+      if (errorVersion) return jsonResponse({ error: errorVersion.message }, 500);
+      if (!version) return jsonResponse({ error: 'La versión no es de este presupuesto' }, 400);
+      if (version.id === existente.version_aceptada_id) {
+        return jsonResponse({ error: `La ${version.etiqueta} ya está aceptada: no se vuelve a mandar a firmar` }, 409);
+      }
+      if (!regenerar && version.documenso_envelope_id && version.documenso_signing_url) {
+        return jsonResponse({ signingUrl: version.documenso_signing_url, envelopeId: version.documenso_envelope_id });
+      }
+      envelopeAnterior = version.documenso_envelope_id ?? null;
+    } else {
+      // También al regenerar: un presupuesto firmado no se vuelve a mandar a firmar (una versión nueva de un
+      // presupuesto firmado se firma como propuesta, con versionId).
+      if (existente.firmado) return jsonResponse({ error: 'Este presupuesto ya está firmado' }, 409);
+      if (!regenerar && existente.documenso_envelope_id && existente.documenso_signing_url) {
+        return jsonResponse({ signingUrl: existente.documenso_signing_url, envelopeId: existente.documenso_envelope_id });
+      }
+      envelopeAnterior = existente.documenso_envelope_id ?? null;
     }
-    const envelopeAnterior: string | null = existente?.documenso_envelope_id ?? null;
 
     const pdfBytes = base64ABytes(pdfBase64);
 
@@ -138,16 +166,31 @@ Deno.serve(async (req: Request) => {
 
     if (!signingUrl) throw new Error('No se pudo obtener el enlace de firma de Documenso');
 
-    const { error: updateError } = await supabase
-      .from('presupuestos')
-      .update({
-        documenso_envelope_id: envelopeId,
-        documenso_signing_url: signingUrl,
-        documenso_estado: 'ENVIADO',
-        firma_metodo: 'documenso',
-      })
-      .eq('id', presupuestoId);
-    if (updateError) return jsonResponse({ error: updateError.message }, 500);
+    if (versionId) {
+      const { error: errorVersion } = await supabase
+        .from('presupuesto_versiones')
+        .update({ documenso_envelope_id: envelopeId, documenso_signing_url: signingUrl })
+        .eq('id', versionId);
+      if (errorVersion) return jsonResponse({ error: errorVersion.message }, 500);
+    } else {
+      const { error: updateError } = await supabase
+        .from('presupuestos')
+        .update({
+          documenso_envelope_id: envelopeId,
+          documenso_signing_url: signingUrl,
+          documenso_estado: 'ENVIADO',
+          firma_metodo: 'documenso',
+        })
+        .eq('id', presupuestoId);
+      if (updateError) return jsonResponse({ error: updateError.message }, 500);
+      if (existente.version_id) {
+        const { error: errorVersion } = await supabase
+          .from('presupuesto_versiones')
+          .update({ documenso_envelope_id: envelopeId, documenso_signing_url: signingUrl })
+          .eq('id', existente.version_id);
+        if (errorVersion) console.error('No se pudo guardar el sobre en la versión en curso:', errorVersion.message);
+      }
+    }
 
     // El enlace anterior se cancela en Documenso: antes seguía activo y el cliente podía firmar la
     // versión antigua (con el precio antiguo) y dejar el presupuesto aceptado con las líneas nuevas

@@ -40,15 +40,21 @@ export type EnvioDocumensoResultado = {
  * Por defecto es idempotente: si ya existe un envelope guardado para este presupuesto, lo
  * reutiliza en vez de crear uno nuevo (evita un segundo email de firma al cliente si se reintenta
  * tras un fallo). `regenerar: true` (botón "Generar nuevo enlace") fuerza crear uno de verdad.
+ * `versionId` (2026-12-12): enlace de una PROPUESTA posterior a la aceptación — `p` es el presupuesto combinado
+ * con el contenido de esa versión; el sobre se guarda en la versión y no toca la fila del presupuesto.
  */
-export async function enviarPresupuestoAFirmar(p: Presupuesto, opts: { regenerar?: boolean } = {}): Promise<EnvioDocumensoResultado> {
+export async function enviarPresupuestoAFirmar(
+  p: Presupuesto,
+  opts: { regenerar?: boolean; versionId?: string } = {},
+): Promise<EnvioDocumensoResultado> {
   if (!p.cliente_email) {
     throw new Error('El presupuesto necesita un email de cliente para enviarlo a firmar con Documenso');
   }
 
   // Congela los T&C ANTES de generar el PDF que se sube a Documenso, para que el propio PDF
   // firmado ya use el texto congelado (consistente con lo que se vuelva a ver/descargar después).
-  await congelarTerminosCondiciones(p);
+  // Una propuesta ya lleva los T&C copiados de la versión aceptada.
+  if (!opts.versionId) await congelarTerminosCondiciones(p);
 
   const { blob: pdfBlob, cajaFirma } = await generarPdfPresupuestoBlob(p);
   if (!cajaFirma) {
@@ -71,6 +77,7 @@ export async function enviarPresupuestoAFirmar(p: Presupuesto, opts: { regenerar
         height: (cajaFirma.height / ALTO_PAGINA_MM) * 100,
       },
       regenerar: opts.regenerar ?? false,
+      versionId: opts.versionId ?? null,
     },
   });
 

@@ -1234,3 +1234,40 @@ misma fecha. Se quitan el buscador y el filtro Todas/Pendientes/Recibidas, que y
   (categoría, plantilla rápida, kilometraje): esa no se cambia.
 - Conciliación: en «Nuevo gasto» de `ConciliarMovimientoModal` el proveedor propone su cuenta si no se eligió otra;
   `crearGastoPendienteDesdeMovimiento` usa la cuenta de la regla y, si no tiene, la habitual del proveedor.
+
+## 2026-12-12 — Versiones de presupuesto (`presupuesto_versiones`)
+
+Plan aprobado por Gabriel. Decisiones suyas: (1) si el cliente ya firmó y cambian los precios, se hace una versión
+nueva que se vuelve a firmar y sustituye a la firmada; si solo se añaden trabajos, se sugiere un avenant. (2) Al
+guardar cambios de importe en un presupuesto ya enviado se pregunta cada vez: «Versión nueva» (por defecto) o
+«Corrección de la Vx». (3) La etiqueta de versión no sale en el PDF; solo al descargar una versión antigua el
+fichero lleva el sufijo `_V1`.
+
+- Modelo: la fila de `presupuestos` es siempre la versión en curso (`version_id`); `version_aceptada_id` apunta a
+  la que aceptó el cliente. Cada versión guarda líneas, plan, nota, traducción, formato, título, IVA, T&C,
+  condiciones, portada, fechas, totales y su sobre de Documenso. Después de aceptar, una versión nueva es una
+  PROPUESTA en `presupuesto_versiones` y no toca la fila hasta que se acepta.
+- Migraciones: `20261212133316_presupuesto_versiones.sql` (tabla, RLS sin DELETE, trigger
+  `presupuesto_versiones_inmutable` que no deja cambiar el contenido de la versión aceptada, RPC
+  `congelar_version_presupuesto`, `restaurar_version_presupuesto`, `marcar_version_aceptada` y relleno de los 100
+  presupuestos vivos desde el registro), `20261212133623_presupuesto_versiones_rouquette_reconstruida.sql` (V1 y V2
+  de P-2026-0115 reconstruidas desde los PDF enviados, origen `reconstruida`) y
+  `20261212133743_presupuesto_versiones_etiqueta_en_registro.sql` (la RPC escribe también `datos.version` = número
+  de la etiqueta, porque la ficha anterior enseñaba la V2.2 como «V4»; y el sobre de la versión en curso se copia a
+  su versión).
+- Interfaz: `VersionesPresupuesto.tsx` (chips En curso / Aceptada / Propuesta / Reconstruida / Solo resumen, sin
+  límite; franja de solo lectura con «Descargar PDF de esta versión», «Trabajar sobre esta versión» antes de
+  aceptar, y «Editar propuesta», enlace de firma y «Marcar Vx como aceptada» para las propuestas). Las versiones
+  salen del bloque del registro (`RegistroPresupuesto.tsx`). Lógica pura en `versiones.ts` (con tests) y acciones en
+  `versionesAcciones.ts`.
+- `PresupuestoForm`: V1 al crear; en Borrador la versión en curso se sincroniza sola; en un presupuesto enviado,
+  diálogo versión nueva / corrección; en uno aceptado (firmado o a mano) un cambio de importes se guarda como
+  propuesta, con el aviso de qué versión aceptó el cliente y los acomptes ya facturados; con factura final, bloqueo.
+- Aceptación manual (ficha, lista, acción masiva, factura creada desde el presupuesto) llama a
+  `marcar_version_aceptada`. Aceptar una propuesta copia su contenido a la fila sin cambiar el estado, así que el
+  acompte automático no vuelve a saltar.
+- Documenso: `documenso-crear-envelope` acepta `versionId` (sobre de una propuesta, guardado solo en la versión) y,
+  sin él, guarda el sobre también en la versión en curso. `documenso-webhook` busca primero el sobre en
+  `presupuesto_versiones`: una propuesta firmada sustituye a la versión aceptada (aunque ya estuviera firmada) con
+  el nombre y la fecha de la firma nueva; el sobre de una versión antigua se ignora y el evento la nombra.
+- `creador-presupuestos` congela la versión por RPC al crear y en cada versión nueva.

@@ -150,9 +150,12 @@ const TEXTOS = {
   },
 };
 
-export async function generarPdfPresupuesto(p: Presupuesto) {
+/** `sufijoVersion` solo para descargar una versión antigua, no vigente (p. ej. «V1» → P-2026-0115_V1.pdf), para
+ * no confundirla en Descargas. El presupuesto en curso conserva su nombre de siempre y la etiqueta de versión
+ * nunca sale dentro del PDF. */
+export async function generarPdfPresupuesto(p: Presupuesto, sufijoVersion?: string) {
   const { doc } = await construirPdfPresupuesto(p);
-  doc.save(`${p.numero ?? 'presupuesto'}.pdf`);
+  doc.save(`${p.numero ?? 'presupuesto'}${sufijoVersion ? `_${sufijoVersion}` : ''}.pdf`);
 }
 
 /** Igual que generarPdfPresupuesto pero devuelve el PDF como Blob en vez de descargarlo (para subirlo a

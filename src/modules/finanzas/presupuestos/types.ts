@@ -90,6 +90,41 @@ export type Presupuesto = {
   eliminado_en?: string | null;
   eliminado_por?: string | null;
   traduccion?: TraduccionPresupuesto | null;
+  // Versiones (2026-12-12): versión que corresponde a la fila en curso y versión que aceptó el cliente.
+  version_id?: string | null;
+  version_aceptada_id?: string | null;
+};
+
+/** Contenido de un presupuesto que se congela en cada versión (lo que ve o firma el cliente). */
+export type SnapshotVersion = Pick<
+  Presupuesto,
+  | 'lineas'
+  | 'plan_pago'
+  | 'nota'
+  | 'formato'
+  | 'titulo'
+  | 'tipo_iva'
+  | 'terminos_condiciones'
+  | 'condiciones_pago'
+  | 'portada_foto_url'
+  | 'fecha_emision'
+  | 'fecha_validez'
+> & { traduccion: TraduccionPresupuesto | null };
+
+/** Fila de presupuesto_versiones. */
+export type VersionPresupuesto = SnapshotVersion & {
+  id: string;
+  presupuesto_id: string;
+  orden: number;
+  etiqueta: string;
+  motivo: string | null;
+  autor: string | null;
+  origen: 'crm' | 'claude' | 'reconstruida';
+  total_ht: number;
+  total_ttc: number;
+  documenso_envelope_id: string | null;
+  documenso_signing_url: string | null;
+  created_at: string;
 };
 
 export type NuevoPresupuesto = Omit<Presupuesto, 'id' | 'created_at'>;

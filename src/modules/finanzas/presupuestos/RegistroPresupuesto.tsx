@@ -8,15 +8,15 @@ import { hoyLocalIso } from '../../../lib/fechas';
 import { parsearTextoEnriquecido } from '../../../lib/textoEnriquecido';
 import type { DocumentoEvento } from '../../../lib/eventos';
 import { Button } from '../../../components/ui/Button';
-import { formatearPrecio } from '../lineas';
+import type { CambioVersion } from './versiones';
 
 // Registro del presupuesto (2026-12-11, diseño elegido por Gabriel): sustituye a la «Nota interna».
-// Pendientes abiertos arriba, versiones solo si hay más de una, y una línea de tiempo con las entradas
-// de presupuesto_registro mezcladas con los eventos automáticos de documento_eventos.
+// Pendientes abiertos arriba y una línea de tiempo con las entradas de presupuesto_registro mezcladas con los
+// eventos automáticos de documento_eventos. Las versiones tienen su propio bloque desde el 2026-12-12
+// (VersionesPresupuesto.tsx, tabla presupuesto_versiones).
 
 export type TipoRegistro = 'origen' | 'version' | 'firma' | 'pago' | 'acuerdo' | 'email' | 'pendiente' | 'nota';
 
-type CambioVersion = { ref: string; partida: string; antes: string; ahora: string };
 export type EntradaRegistro = {
   id: string;
   presupuesto_id: string;
@@ -25,7 +25,13 @@ export type EntradaRegistro = {
   titulo: string;
   detalle: string | null;
   autor: string | null;
-  datos: { version?: number; total_ttc?: number; cambios?: CambioVersion[] } | null;
+  datos: {
+    version?: number;
+    version_id?: string;
+    etiqueta?: string;
+    total_ttc?: number;
+    cambios?: CambioVersion[];
+  } | null;
   resuelto: boolean;
   created_at: string;
 };
@@ -101,11 +107,6 @@ export function RegistroPresupuesto({ presupuestoId, eventos }: { presupuestoId:
   });
 
   const pendientes = (entradas ?? []).filter((e) => e.tipo === 'pendiente' && !e.resuelto);
-  const versiones = (entradas ?? [])
-    .filter((e) => e.tipo === 'version' && e.datos?.total_ttc != null)
-    .sort((a, b) => a.fecha.localeCompare(b.fecha) || a.created_at.localeCompare(b.created_at));
-  const ultimaConCambios = [...versiones].reverse().find((v) => (v.datos?.cambios ?? []).length > 0);
-  const maxTotal = Math.max(...versiones.map((v) => v.datos?.total_ttc ?? 0), 1);
 
   const linea = useMemo(() => {
     const propias = (entradas ?? [])
@@ -136,41 +137,6 @@ export function RegistroPresupuesto({ presupuestoId, eventos }: { presupuestoId:
               </li>
             ))}
           </ul>
-        </div>
-      )}
-
-      {versiones.length > 1 && (
-        <div className="p-4 border-b border-gray-100">
-          <div className="flex items-center justify-between mb-2">
-            <p className="text-xs uppercase tracking-wide text-gray-500">Versiones ({versiones.length})</p>
-          </div>
-          <div className="grid gap-1.5" style={{ gridTemplateColumns: `repeat(${Math.min(versiones.length, 4)}, minmax(0, 1fr))` }}>
-            {versiones.slice(-4).map((v, i, arr) => {
-              const ultima = i === arr.length - 1;
-              return (
-                <div key={v.id} className={`border rounded-sm px-2 py-1.5 text-xs ${ultima ? 'border-brand ring-1 ring-brand' : 'border-gray-200'}`}>
-                  <span className="text-gray-500">V{v.datos?.version ?? i + 1} · {fechaTl(v.fecha)}</span>
-                  <span className="block font-semibold text-gray-900 tabular-nums">{formatearPrecio(v.datos?.total_ttc ?? 0)}</span>
-                  <span className={`block h-1 rounded-full mt-1 ${ultima ? 'bg-brand' : 'bg-brand-hover'}`} style={{ width: `${((v.datos?.total_ttc ?? 0) / maxTotal) * 100}%` }} />
-                </div>
-              );
-            })}
-          </div>
-          {ultimaConCambios && (
-            <table className="w-full text-xs mt-2">
-              <tbody>
-                {(ultimaConCambios.datos?.cambios ?? []).map((c) => (
-                  <tr key={c.ref + c.partida} className="border-b border-gray-100 last:border-0">
-                    <td className="py-1 pr-2 text-gray-400 font-mono">{c.ref}</td>
-                    <td className="py-1 pr-2 text-gray-700">{c.partida}</td>
-                    <td className="py-1 text-right whitespace-nowrap">
-                      <s className="text-gray-400">{c.antes}</s> → {c.ahora}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
         </div>
       )}
 

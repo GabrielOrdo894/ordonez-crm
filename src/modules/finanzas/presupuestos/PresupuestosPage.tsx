@@ -53,6 +53,7 @@ import {
   type FacturaParaCobro,
 } from './estadoCobro';
 import { descargarDocumentoFirmado } from '../../../lib/documenso';
+import { invalidarPresupuesto, marcarVersionEnCursoAceptada } from './versionesAcciones';
 import { normalizarNombre } from '../../clientes/types';
 
 const ESTADOS_FILTRO = ['Todos', ...ESTADOS_PRESUPUESTO];
@@ -232,7 +233,10 @@ export default function PresupuestosPage() {
       // Congela los T&C al aceptar (no solo al enviar a firmar por Documenso) — cubre también el
       // caso de aceptación manual sin firma electrónica, para que el documento quede fijado en
       // el momento del acuerdo aunque Configuración cambie después.
-      if (estado === 'Aceptado') await congelarTerminosCondiciones(p);
+      if (estado === 'Aceptado') {
+        await congelarTerminosCondiciones(p);
+        await marcarVersionEnCursoAceptada(p.id);
+      }
       if (p.visita_id) {
         await notaSistema(
           p.visita_id,
@@ -243,11 +247,14 @@ export default function PresupuestosPage() {
       await registrarEtapaPresupuestoConBackfill(estado, p.id);
       await sincronizarPipelineCliente(p.cliente_tel);
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['presupuestos'] });
+    onSuccess: (_data, { p }) => {
+      invalidarPresupuesto(queryClient, p.id);
       toast.success('Estado actualizado');
     },
-    onError: (error) => toast.error(error.message),
+    onError: (error, { p }) => {
+      invalidarPresupuesto(queryClient, p.id);
+      toast.error(error.message);
+    },
   });
 
   const eliminarVariosMutation = useMutation({
@@ -283,7 +290,12 @@ export default function PresupuestosPage() {
       if (error) throw error;
       if (estado === 'Aceptado') {
         const seleccionados = (presupuestos ?? []).filter((p) => (ids as string[]).includes(p.id));
-        await Promise.all(seleccionados.map((p) => congelarTerminosCondiciones(p)));
+        await Promise.all(
+          seleccionados.map(async (p) => {
+            await congelarTerminosCondiciones(p);
+            await marcarVersionEnCursoAceptada(p.id);
+          }),
+        );
       }
       await Promise.all(
         (ids as string[]).map((presupuestoId) =>
@@ -291,8 +303,8 @@ export default function PresupuestosPage() {
         ),
       );
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['presupuestos'] });
+    onSuccess: (_data, { ids }) => {
+      (ids as string[]).forEach((presupuestoId) => invalidarPresupuesto(queryClient, presupuestoId));
       toast.success('Estado actualizado');
       limpiar();
     },

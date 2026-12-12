@@ -41,6 +41,28 @@ import { SelectorIva } from '../SelectorIva';
 import { tipoIvaPorDefecto, mencionIvaReducida } from '../iva';
 import { claseColorEstado } from '../estadoColor';
 import { mismoTextoTraducible, traduccionDesactualizada } from './traduccion';
+import {
+  avisoVersion,
+  cambiaImportes,
+  diffVersiones,
+  difiereDeSnapshot,
+  esSoloAnadido,
+  planSinFechas,
+  siguienteEtiqueta,
+  snapshotDe,
+  type AvisoVersion,
+} from './versiones';
+import {
+  actualizarVersion,
+  congelarVersion,
+  corregirVersion,
+  guardarPropuesta,
+  invalidarPresupuesto,
+  sincronizarTraduccionVersion,
+  sincronizarVersionEnCurso,
+} from './versionesAcciones';
+import { useVersionesPresupuesto } from './VersionesPresupuesto';
+import { SELECT_FACTURAS_COBRO, type FacturaParaCobro } from './estadoCobro';
 import { Modal } from '../../../components/ui/Modal';
 import {
   lineaVacia,
@@ -58,6 +80,7 @@ import type {
   PlazoPago,
   TipoPresupuesto,
   FormatoPresupuesto,
+  VersionPresupuesto,
 } from './types';
 import {
   hoyLocalIso,
@@ -72,8 +95,6 @@ import {
   REFERENCIA_DESCUENTO_REFERIDO,
 } from '../lineas';
 
-// La fecha prevista de cobro de cada plazo es un dato interno (aviso de la campana): no forma parte de
-// lo que firma el cliente ni obliga a regenerar el enlace de firma.
 // Textos de partida de un avenant, en el idioma del presupuesto original (francés real, no traducido).
 function textosAvenant(original: Presupuesto) {
   const numero = original.numero ?? '';
@@ -96,14 +117,6 @@ function textosAvenant(original: Presupuesto) {
     nota: `Este anexo completa el presupuesto ${numero}${firma ? ` firmado el ${firma}` : ''}. Recoge únicamente los trabajos adicionales descritos a continuación, que se suman a la obra inicial.`,
     condiciones: `Este anexo se rige por los términos y condiciones del presupuesto ${numero}, que siguen siendo aplicables en su totalidad. Solo los trabajos e importes descritos en este anexo se suman a la obra inicial y se facturan con la factura final de la obra. El plazo de ejecución inicial puede ampliarse el tiempo necesario para realizarlos.`,
   };
-}
-
-function planSinFechas(plan: PlazoPago[] | null | undefined) {
-  return (plan ?? []).map(({ concepto, porcentaje, importe }) => ({
-    concepto,
-    porcentaje,
-    importe,
-  }));
 }
 
 const NOTA_ORIENTATIVO: Record<'es' | 'fr', string> = {
@@ -226,6 +239,25 @@ type PresupuestoFormProps = {
   desdeOrientativo?: Presupuesto | null;
   // Avenant: trabajos añadidos a un presupuesto ya firmado (se firma aparte y suma a la obra).
   avenantDe?: Presupuesto | null;
+  // Versiones (2026-12-12): edición de una PROPUESTA posterior a la aceptación. `presupuesto` llega ya
+  // combinado con el contenido de la propuesta; al guardar solo cambia la versión, nunca la fila viva.
+  propuesta?: VersionPresupuesto | null;
+};
+
+// Lo que se decide en el diálogo de versión al guardar un presupuesto ya enviado o aceptado.
+type DecisionVersion =
+  | { modo: 'sin_preguntar' }
+  | { modo: 'nueva'; etiqueta: string; motivo: string }
+  | { modo: 'correccion'; motivo: string }
+  | { modo: 'propuesta'; etiqueta: string; motivo: string };
+
+type DialogoVersion = {
+  aceptado: boolean;
+  avisos: AvisoVersion[];
+  modo: 'nueva' | 'correccion';
+  ajusteMenor: boolean;
+  etiqueta: string;
+  motivo: string;
 };
 
 export function PresupuestoForm({
@@ -238,6 +270,7 @@ export function PresupuestoForm({
   idiomaInicial,
   desdeOrientativo,
   avenantDe,
+  propuesta,
 }: PresupuestoFormProps) {
   const { user } = useAuth();
   const toast = useToast();
@@ -256,6 +289,35 @@ export function PresupuestoForm({
   const [subiendoPortada, setSubiendoPortada] = useState(false);
 
   const nombreUsuarioActual = (user?.user_metadata?.nombre as string) || user?.email || 'Sistema';
+  const [dialogoVersion, setDialogoVersion] = useState<DialogoVersion | null>(null);
+
+  // Versiones y facturas del presupuesto (mismas queryKey y select que la ficha).
+  const { data: versiones } = useVersionesPresupuesto(presupuesto?.id);
+  const { data: facturasCobro } = useQuery({
+    queryKey: ['facturas', 'cobro-por-presupuesto', presupuesto?.id],
+    enabled: !!presupuesto && presupuesto.estado === 'Aceptado' && presupuesto.tipo !== 'orientativo',
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('facturas')
+        .select(SELECT_FACTURAS_COBRO)
+        .is('eliminado_en', null)
+        .eq('presupuesto_id', presupuesto!.id);
+      if (error) throw error;
+      return data as FacturaParaCobro[];
+    },
+  });
+  const versionEnCurso = (versiones ?? []).find((v) => v.id === presupuesto?.version_id) ?? null;
+  const contextoAviso = presupuesto
+    ? {
+        presupuesto,
+        versiones: versiones ?? [],
+        facturas: (facturasCobro ?? []).map((f) => ({ tipo: f.tipo, numero: f.numero ?? null })),
+      }
+    : null;
+  const avisosPropuesta =
+    propuesta && contextoAviso
+      ? avisoVersion({ ...contextoAviso, accion: 'editar_propuesta', version: propuesta })
+      : [];
 
   const { data: visitas } = useQuery({
     queryKey: ['visitas'],
@@ -594,8 +656,19 @@ export function PresupuestoForm({
     }
   };
 
+  // Paso de versiones tras guardar. Un fallo aquí no deshace lo ya guardado: se avisa y se sigue.
+  const pasoVersion = async (accion: () => Promise<unknown>) => {
+    try {
+      await accion();
+    } catch (err) {
+      toast.error(
+        `El presupuesto se guardó, pero no se pudo guardar su versión (${err instanceof Error ? err.message : String(err)}).`,
+      );
+    }
+  };
+
   const guardarMutation = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (decision: DecisionVersion = { modo: 'sin_preguntar' }) => {
       const nuevo: NuevoPresupuesto = {
         numero: presupuesto?.numero ?? null,
         visita_id: form.visita_id,
@@ -636,12 +709,102 @@ export function PresupuestoForm({
         documenso_pdf_firmado_path: presupuesto?.documenso_pdf_firmado_path ?? null,
       };
 
+      // Propuesta posterior a la aceptación: solo cambia la versión (la fila viva es lo aceptado).
+      if (presupuesto && propuesta) {
+        const snapshot = snapshotDe({ ...nuevo, traduccion: presupuesto.traduccion ?? null });
+        await actualizarVersion(propuesta.id, snapshot);
+        const { error } = await supabase.from('presupuesto_registro').insert({
+          presupuesto_id: presupuesto.id,
+          tipo: 'version',
+          titulo: `Propuesta ${propuesta.etiqueta} modificada`,
+          autor: nombreUsuarioActual,
+          datos: {
+            version_id: propuesta.id,
+            etiqueta: propuesta.etiqueta,
+            total_ttc: calcularTotales(nuevo.lineas).totalConIva,
+            cambios: diffVersiones(propuesta, nuevo),
+          },
+        });
+        if (error) throw error;
+        if (propuesta.documenso_signing_url && difiereDeSnapshot(propuesta, nuevo)) {
+          try {
+            await enviarPresupuestoAFirmar(
+              { ...presupuesto, ...nuevo, id: presupuesto.id },
+              { regenerar: true, versionId: propuesta.id },
+            );
+            toast.warning(
+              `La ${propuesta.etiqueta} ha cambiado: se ha generado un enlace de firma nuevo y el anterior queda cancelado. Envía el nuevo al cliente.`,
+            );
+          } catch (err) {
+            toast.warning(
+              `La ${propuesta.etiqueta} cambió pero no se pudo regenerar su enlace de firma (${err instanceof Error ? err.message : String(err)}). Genera uno nuevo desde Versiones.`,
+            );
+          }
+        }
+        return presupuesto.id;
+      }
+
+      // Después de aceptar, lo que cambia importes va a una propuesta: la fila viva conserva el
+      // contenido aceptado y solo recibe el resto (datos del cliente, banco…).
+      const contenidoAceptado =
+        presupuesto && decision.modo === 'propuesta'
+          ? {
+              lineas: presupuesto.lineas,
+              plan_pago: presupuesto.plan_pago,
+              nota: presupuesto.nota,
+              titulo: presupuesto.titulo,
+              tipo_iva: presupuesto.tipo_iva,
+              terminos_condiciones: presupuesto.terminos_condiciones,
+              condiciones_pago: presupuesto.condiciones_pago,
+              formato: presupuesto.formato,
+              portada_foto_url: presupuesto.portada_foto_url,
+              fecha_emision: presupuesto.fecha_emision,
+              fecha_validez: presupuesto.fecha_validez,
+            }
+          : {};
+
       if (presupuesto) {
         const { error } = await supabase
           .from('presupuestos')
-          .update(nuevo)
+          .update({ ...nuevo, ...contenidoAceptado })
           .eq('id', presupuesto.id);
         if (error) throw error;
+
+        if (decision.modo === 'propuesta') {
+          await pasoVersion(() =>
+            guardarPropuesta(presupuesto.id, snapshotDe({ ...nuevo, traduccion: presupuesto.traduccion ?? null }), {
+              etiqueta: decision.etiqueta,
+              motivo: decision.motivo,
+              autor: nombreUsuarioActual,
+              cambios: diffVersiones(presupuesto, nuevo),
+            }),
+          );
+          toast.warning(
+            `Cambios guardados como propuesta ${decision.etiqueta}: lo aceptado no cambia hasta que el cliente la acepte. Genera su enlace de firma desde Versiones.`,
+          );
+          return presupuesto.id;
+        }
+        const guardado: Presupuesto = { ...presupuesto, ...nuevo, id: presupuesto.id };
+        if (decision.modo === 'nueva') {
+          await pasoVersion(() =>
+            congelarVersion(presupuesto.id, {
+              etiqueta: decision.etiqueta,
+              motivo: decision.motivo,
+              autor: nombreUsuarioActual,
+              cambios: diffVersiones(presupuesto, nuevo),
+            }),
+          );
+        } else if (decision.modo === 'correccion' && versionEnCurso) {
+          await pasoVersion(() =>
+            corregirVersion(presupuesto.id, versionEnCurso, snapshotDe(guardado), {
+              autor: nombreUsuarioActual,
+              motivo: decision.motivo,
+              cambios: diffVersiones(versionEnCurso, nuevo),
+            }),
+          );
+        } else {
+          await pasoVersion(() => sincronizarVersionEnCurso(guardado, nombreUsuarioActual));
+        }
         const firmaRelevante = (x: Partial<NuevoPresupuesto>) =>
           JSON.stringify([
             x.lineas,
@@ -663,6 +826,7 @@ export function PresupuestoForm({
           { ...presupuesto, ...nuevo, id: presupuesto.id },
           presupuesto,
         );
+        await pasoVersion(() => sincronizarTraduccionVersion(presupuesto.id));
         return presupuesto.id;
       }
 
@@ -712,36 +876,29 @@ export function PresupuestoForm({
           `Presupuesto normal ${numero} creado a partir de este orientativo`,
         );
       }
+      // Primera versión antes del enlace de firma, para que el sobre quede guardado en ella.
+      await pasoVersion(() =>
+        congelarVersion(data.id, { etiqueta: 'V1', motivo: 'Versión inicial', autor: nombreUsuarioActual }),
+      );
       await generarEnlaceDocumensoSiHaceFalta(data as Presupuesto);
       await regenerarTraduccionSiHaceFalta(data as Presupuesto);
+      await pasoVersion(() => sincronizarTraduccionVersion(data.id));
       return data.id;
     },
-    onSuccess: async () => {
+    onSuccess: async (id) => {
       await sincronizarPipelineCliente(form.cliente_tel);
       queryClient.invalidateQueries({ queryKey: ['presupuestos'] });
-      toast.success(presupuesto ? 'Presupuesto actualizado' : 'Presupuesto creado');
+      invalidarPresupuesto(queryClient, id);
+      setDialogoVersion(null);
+      toast.success(
+        propuesta ? `Propuesta ${propuesta.etiqueta} guardada` : presupuesto ? 'Presupuesto actualizado' : 'Presupuesto creado',
+      );
       onClose();
     },
     onError: (error) => toast.error(error.message),
   });
 
   const handleGuardar = () => {
-    // Lo que firmó el cliente no se cambia (auditoría 2026-10-01): antes se podían editar las líneas
-    // de un presupuesto firmado y los acomptes y la factura final salían de líneas no firmadas.
-    if (
-      presupuesto?.firmado &&
-      JSON.stringify([form.lineas, form.tipo_iva, planSinFechas(form.plan_pago)]) !==
-        JSON.stringify([
-          presupuesto.lineas,
-          presupuesto.tipo_iva,
-          planSinFechas(presupuesto.plan_pago),
-        ])
-    ) {
-      toast.error(
-        'Este presupuesto está firmado por el cliente: sus líneas, el IVA y el plan de pago no se pueden cambiar. Para trabajos añadidos, crea un avenant desde el menú del presupuesto.',
-      );
-      return;
-    }
     const mensaje = validarLineas(form.lineas);
     if (mensaje) {
       toast.error(mensaje);
@@ -756,7 +913,55 @@ export function PresupuestoForm({
       toast.error(`El plan de pago suma ${sumaPorcentajesPlazo} %: tiene que sumar 100 %.`);
       return;
     }
-    guardarMutation.mutate();
+    // Versiones (2026-12-12). Lo que aceptó el cliente (firmado o marcado a mano) no se cambia en la fila
+    // viva: un cambio de importes va a una propuesta. En un presupuesto ya enviado, cada cambio de importes
+    // pregunta si es una versión nueva o una corrección de la versión en curso. En Borrador, como siempre.
+    if (presupuesto && !propuesta && contextoAviso) {
+      const formImportes = { lineas: form.lineas, tipo_iva: form.tipo_iva, plan_pago: form.plan_pago };
+      const conImportes = cambiaImportes(presupuesto, formImportes);
+      const aceptado = presupuesto.estado === 'Aceptado';
+      const etiquetas = (versiones ?? []).map((v) => v.etiqueta);
+      if (conImportes && (aceptado || presupuesto.estado !== 'Borrador')) {
+        const etiqueta = siguienteEtiqueta(etiquetas);
+        const avisos = avisoVersion({
+          ...contextoAviso,
+          accion: 'editar_vigente',
+          cambiaImportes: true,
+          soloAnadido: esSoloAnadido(presupuesto, formImportes),
+          etiquetaPropuesta: etiqueta,
+          fechaAceptacion: presupuesto.firma_fecha ?? null,
+        });
+        const bloqueo = avisos.find((a) => a.nivel === 'bloqueo');
+        if (bloqueo) {
+          toast.error(bloqueo.texto);
+          return;
+        }
+        setDialogoVersion({ aceptado, avisos, modo: 'nueva', ajusteMenor: false, etiqueta, motivo: '' });
+        return;
+      }
+    }
+    guardarMutation.mutate({ modo: 'sin_preguntar' });
+  };
+
+  const confirmarDialogoVersion = () => {
+    if (!dialogoVersion) return;
+    const etiqueta = dialogoVersion.etiqueta.trim();
+    if (dialogoVersion.modo === 'nueva' && !/^V\d+(\.\d+)?$/.test(etiqueta)) {
+      toast.error('La etiqueta de la versión tiene que ser como V3 o V2.1.');
+      return;
+    }
+    if (dialogoVersion.modo === 'nueva' && (versiones ?? []).some((v) => v.etiqueta === etiqueta)) {
+      toast.error(`Ya hay una ${etiqueta}: elige otra etiqueta.`);
+      return;
+    }
+    const motivo = dialogoVersion.motivo.trim();
+    guardarMutation.mutate(
+      dialogoVersion.aceptado
+        ? { modo: 'propuesta', etiqueta, motivo }
+        : dialogoVersion.modo === 'nueva'
+          ? { modo: 'nueva', etiqueta, motivo }
+          : { modo: 'correccion', motivo },
+    );
   };
 
   const [linkDocumenso, setLinkDocumenso] = useState<string | null>(
@@ -766,7 +971,7 @@ export function PresupuestoForm({
   const enviarDocumensoMutation = useMutation({
     mutationFn: async (regenerar: boolean = false) => {
       if (!presupuesto) throw new Error('Guarda el presupuesto antes de enviarlo a firmar');
-      return enviarPresupuestoAFirmar(presupuesto, { regenerar });
+      return enviarPresupuestoAFirmar(presupuesto, { regenerar, versionId: propuesta?.id });
     },
     onSuccess: async (resultado) => {
       setLinkDocumenso(resultado.signingUrl);
@@ -1037,6 +1242,19 @@ export function PresupuestoForm({
           </Button>
         </div>
       </div>
+
+      {propuesta && (
+        <div className="bg-amber-50 border border-amber-200 text-amber-900 text-sm rounded-sm px-3 py-2.5 mb-4 flex gap-2">
+          <AlertTriangle size={15} className="shrink-0 mt-0.5" />
+          <div className="flex flex-col gap-1.5">
+            <p className="font-semibold">Editando la propuesta {propuesta.etiqueta}</p>
+            {avisosPropuesta.map((a) => (
+              <p key={a.texto}>{a.texto}</p>
+            ))}
+            <p className="text-xs">Los datos del cliente y del banco se cambian en la versión en curso.</p>
+          </div>
+        </div>
+      )}
 
       <div className="flex flex-col lg:flex-row gap-5 items-start">
         <div className="flex-1 min-w-0 w-full flex flex-col gap-4">
@@ -1561,7 +1779,7 @@ export function PresupuestoForm({
             </FaseCard>
           )}
 
-          {presupuesto && !esOrientativo && (
+          {presupuesto && !esOrientativo && !propuesta && (
             <FaseCard numero={7} titulo="Firma">
               {presupuesto.firmado ? (
                 <div className="flex flex-col gap-2">
@@ -1743,6 +1961,103 @@ export function PresupuestoForm({
           {guardarMutation.isPending ? 'Guardando...' : 'Guardar'}
         </Button>
       </div>
+
+      <Modal
+        open={!!dialogoVersion}
+        onClose={() => setDialogoVersion(null)}
+        title={dialogoVersion?.aceptado ? 'Guardar como propuesta' : 'Cambios de importe en un presupuesto enviado'}
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setDialogoVersion(null)}>
+              Cancelar
+            </Button>
+            <Button onClick={confirmarDialogoVersion} disabled={guardarMutation.isPending}>
+              {guardarMutation.isPending
+                ? 'Guardando...'
+                : dialogoVersion?.modo === 'correccion'
+                  ? `Corregir la ${versionEnCurso?.etiqueta ?? 'versión en curso'}`
+                  : `Guardar como ${dialogoVersion?.etiqueta ?? ''}`}
+            </Button>
+          </>
+        }
+      >
+        {dialogoVersion && (
+          <div className="flex flex-col gap-3 text-sm text-gray-700">
+            {dialogoVersion.avisos.map((a) => (
+              <p
+                key={a.texto}
+                className={
+                  a.nivel === 'sugerencia'
+                    ? 'bg-brand-light rounded-sm px-3 py-2'
+                    : 'bg-amber-50 border border-amber-200 text-amber-900 rounded-sm px-3 py-2'
+                }
+              >
+                {a.texto}
+              </p>
+            ))}
+            {!dialogoVersion.aceptado && (
+              <div className="flex flex-col gap-1.5">
+                <label className="flex items-start gap-2">
+                  <input
+                    type="radio"
+                    className="mt-1"
+                    checked={dialogoVersion.modo === 'nueva'}
+                    onChange={() => setDialogoVersion((d) => d && { ...d, modo: 'nueva' })}
+                  />
+                  <span>
+                    <span className="font-medium text-gray-900">Versión nueva</span> — la{' '}
+                    {versionEnCurso?.etiqueta ?? 'versión anterior'} se conserva tal cual y se puede volver a ella.
+                  </span>
+                </label>
+                <label className="flex items-start gap-2">
+                  <input
+                    type="radio"
+                    className="mt-1"
+                    checked={dialogoVersion.modo === 'correccion'}
+                    onChange={() => setDialogoVersion((d) => d && { ...d, modo: 'correccion' })}
+                  />
+                  <span>
+                    <span className="font-medium text-gray-900">
+                      Corrección de la {versionEnCurso?.etiqueta ?? 'versión en curso'}
+                    </span>{' '}
+                    — un error que no merece versión propia: la {versionEnCurso?.etiqueta ?? 'versión'} queda con
+                    los importes nuevos.
+                  </span>
+                </label>
+              </div>
+            )}
+            {dialogoVersion.modo === 'nueva' && (
+              <div className="grid grid-cols-1 sm:grid-cols-[120px_1fr] gap-3 items-end">
+                <Input
+                  label="Etiqueta"
+                  value={dialogoVersion.etiqueta}
+                  onChange={(e) => setDialogoVersion((d) => d && { ...d, etiqueta: e.target.value })}
+                />
+                <label className="flex items-center gap-2 text-xs text-gray-600 pb-2">
+                  <input
+                    type="checkbox"
+                    checked={dialogoVersion.ajusteMenor}
+                    onChange={(e) => {
+                      const ajusteMenor = e.target.checked;
+                      const etiquetas = (versiones ?? []).map((v) => v.etiqueta);
+                      setDialogoVersion(
+                        (d) => d && { ...d, ajusteMenor, etiqueta: siguienteEtiqueta(etiquetas, ajusteMenor) },
+                      );
+                    }}
+                  />
+                  Ajuste menor (V2.1 en vez de V3)
+                </label>
+              </div>
+            )}
+            <Input
+              label="Motivo (opcional)"
+              placeholder="Ej. el cliente quita el suelo radiante"
+              value={dialogoVersion.motivo}
+              onChange={(e) => setDialogoVersion((d) => d && { ...d, motivo: e.target.value })}
+            />
+          </div>
+        )}
+      </Modal>
 
       <Modal
         open={confirmarEdicionAbierto}
