@@ -6,6 +6,7 @@ import { Button } from '../../../components/ui/Button';
 import { fechaCorta } from '../../../lib/fechas';
 import type { Proveedor } from './types';
 import { formatearPrecio } from '../lineas';
+import { cuentaLabel } from '../gastos/categorias';
 
 type Campo = { icono: typeof Hash; label: string; valor: string };
 
@@ -36,6 +37,11 @@ export function ProveedorPreview({ proveedor, onVolver, onEditar }: ProveedorPre
     { icono: MapPin, label: 'Dirección', valor: proveedor.direccion || '—' },
     { icono: Phone, label: 'Teléfono', valor: proveedor.telefono || '—' },
     { icono: Mail, label: 'Email', valor: proveedor.email || '—' },
+    {
+      icono: Receipt,
+      label: 'Cuenta contable habitual',
+      valor: proveedor.cuenta_contable_habitual ? cuentaLabel(proveedor.cuenta_contable_habitual) : '—',
+    },
   ];
 
   return (

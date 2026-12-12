@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, Search } from 'lucide-react';
 import { supabase } from '../../../lib/supabase';
 import { useToast } from '../../../hooks/useToast';
@@ -10,6 +10,14 @@ import { Button } from '../../../components/ui/Button';
 import type { Proveedor, NuevoProveedor } from './types';
 import { buscarEmpresasFrancia, type EmpresaFrancia } from './empresasFrancia';
 import { MapsAutocomplete } from '../../google/MapsAutocomplete';
+import { GRUPOS_CATEGORIA, cuentaLabel } from '../gastos/categorias';
+import { sugerirCuentaHabitual, type GastoParaCuentaHabitual } from './cuentaHabitual';
+
+// Mismas cuentas que ofrece GastoForm (CategoriaPicker).
+const OPCIONES_CUENTA = [
+  { value: '', label: '— Sin cuenta habitual —' },
+  ...GRUPOS_CATEGORIA.flatMap((g) => g.cuentas).map((c) => ({ value: c, label: cuentaLabel(c) })),
+];
 
 type FormState = {
   pais: string;
@@ -19,6 +27,7 @@ type FormState = {
   direccion: string;
   telefono: string;
   email: string;
+  cuenta_contable_habitual: string;
 };
 
 function vacio(): FormState {
@@ -30,6 +39,7 @@ function vacio(): FormState {
     direccion: '',
     telefono: '',
     email: '',
+    cuenta_contable_habitual: '',
   };
 }
 
@@ -70,6 +80,7 @@ export function ProveedorForm({ open, onClose, proveedor, onCreado, variante = '
         direccion: proveedor.direccion ?? '',
         telefono: proveedor.telefono ?? '',
         email: proveedor.email ?? '',
+        cuenta_contable_habitual: proveedor.cuenta_contable_habitual ?? '',
       });
     } else {
       setForm(vacio());
@@ -79,6 +90,21 @@ export function ProveedorForm({ open, onClose, proveedor, onCreado, variante = '
   }, [open, proveedor]);
 
   const esFrancia = form.pais === 'Francia';
+
+  // Histórico del proveedor para sugerir su cuenta habitual (solo al editar uno existente).
+  const { data: gastosProveedor } = useQuery({
+    queryKey: ['gastos', 'cuentas-por-proveedor', proveedor?.id],
+    enabled: open && !!proveedor,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('gastos')
+        .select('cuenta_contable, estado_gasto')
+        .eq('proveedor_id', proveedor!.id);
+      if (error) throw error;
+      return data as GastoParaCuentaHabitual[];
+    },
+  });
+  const cuentaSugerida = gastosProveedor ? sugerirCuentaHabitual(gastosProveedor) : null;
 
   // Búsqueda en la API pública "Recherche d'entreprises" del gobierno francés — solo por nombre o
   // SIRET, solo con Francia seleccionado. Con debounce para no lanzar una petición por tecla, y
@@ -125,6 +151,7 @@ export function ProveedorForm({ open, onClose, proveedor, onCreado, variante = '
         direccion: form.direccion || null,
         telefono: form.telefono || null,
         email: form.email || null,
+        cuenta_contable_habitual: form.cuenta_contable_habitual || null,
       };
 
       if (proveedor) {
@@ -246,6 +273,28 @@ export function ProveedorForm({ open, onClose, proveedor, onCreado, variante = '
       </div>
       <Input label="Teléfono" value={form.telefono} onChange={(e) => setForm((f) => ({ ...f, telefono: e.target.value }))} />
       <Input label="Email" value={form.email} onChange={(e) => setForm((f) => ({ ...f, email: e.target.value }))} />
+      <div className="sm:col-span-2">
+        <Select
+          label="Cuenta contable habitual"
+          options={OPCIONES_CUENTA}
+          value={form.cuenta_contable_habitual}
+          onChange={(e) => setForm((f) => ({ ...f, cuenta_contable_habitual: e.target.value }))}
+          hint={
+            cuentaSugerida && !form.cuenta_contable_habitual
+              ? undefined
+              : 'Se propone al elegir este proveedor en un gasto; nunca cambia una cuenta elegida a mano.'
+          }
+        />
+        {cuentaSugerida && !form.cuenta_contable_habitual && (
+          <button
+            type="button"
+            onClick={() => setForm((f) => ({ ...f, cuenta_contable_habitual: cuentaSugerida }))}
+            className="text-xs text-brand hover:underline mt-1"
+          >
+            Sugerida por su histórico: {cuentaLabel(cuentaSugerida)} — usar esta
+          </button>
+        )}
+      </div>
     </div>
   );
 

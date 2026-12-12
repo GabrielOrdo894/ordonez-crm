@@ -8,6 +8,8 @@ export type Proveedor = {
   direccion: string | null;
   telefono: string | null;
   email: string | null;
+  // Cuenta del PCG que se propone al elegir este proveedor en un gasto (nunca pisa una elegida a mano).
+  cuenta_contable_habitual: string | null;
 };
 
 export type NuevoProveedor = Omit<Proveedor, 'id' | 'created_at'>;

@@ -473,16 +473,19 @@ export async function crearGastoPendienteDesdeMovimiento(
   const tipoIva = regla?.tipo_iva || 'EXENTO';
   const base = Math.round((total / (1 + porcentajeIva(tipoIva) / 100)) * 100) / 100;
   let proveedor = movimiento.contraparte || comercioDeMovimiento(movimiento.descripcion) || null;
+  let cuentaHabitual: string | null = null;
   if (regla?.proveedor_id) {
     const { data, error } = await supabase
       .from('proveedores')
-      .select('razon_social')
+      .select('razon_social, cuenta_contable_habitual')
       .eq('id', regla.proveedor_id)
       .maybeSingle();
     if (error) throw error;
     if (data?.razon_social) proveedor = data.razon_social;
+    cuentaHabitual = data?.cuenta_contable_habitual ?? null;
   }
-  const cuenta = regla?.cuenta_contable || null;
+  // La cuenta de la regla (elegida a mano) manda; si no hay, la habitual del proveedor.
+  const cuenta = regla?.cuenta_contable || cuentaHabitual || null;
   const { data: gasto, error } = await supabase
     .from('gastos')
     .insert({

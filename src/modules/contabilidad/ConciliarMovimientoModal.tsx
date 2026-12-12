@@ -13,6 +13,7 @@ import { CUENTAS_FR } from '../finanzas/gastos/types';
 import { TIPOS_IVA } from '../finanzas/iva';
 import { totalConIvaFactura, type Factura } from '../finanzas/facturas/types';
 import type { Proveedor } from '../finanzas/proveedores/types';
+import { cuentaAlCambiarProveedor } from '../finanzas/proveedores/cuentaHabitual';
 import {
   CONTRAPARTIDAS_BANCO,
   cargarGastosLibres,
@@ -67,6 +68,7 @@ export function ConciliarMovimientoModal({ movimiento, onClose, onAbrirFormulari
   const [recordar, setRecordar] = useState(false);
   const [patron, setPatron] = useState('');
   const [cuenta, setCuenta] = useState('');
+  const [cuentaTocadaAMano, setCuentaTocadaAMano] = useState(false);
   const [tipoIva, setTipoIva] = useState('TVA_20');
   const [proveedorId, setProveedorId] = useState('');
   const [contrapartida, setContrapartida] = useState('');
@@ -80,6 +82,7 @@ export function ConciliarMovimientoModal({ movimiento, onClose, onAbrirFormulari
     setRecordar(false);
     setPatron(comercioDeMovimiento(movimiento.descripcion));
     setCuenta('');
+    setCuentaTocadaAMano(false);
     setTipoIva('TVA_20');
     setProveedorId('');
     setContrapartida('');
@@ -475,7 +478,10 @@ export function ConciliarMovimientoModal({ movimiento, onClose, onAbrirFormulari
             <Select
               label="Cuenta"
               value={cuenta}
-              onChange={(e) => setCuenta(e.target.value)}
+              onChange={(e) => {
+                setCuenta(e.target.value);
+                setCuentaTocadaAMano(true);
+              }}
               options={[{ value: '', label: '— Sin cuenta —' }, ...CUENTAS_FR]}
             />
             <Select
@@ -490,7 +496,17 @@ export function ConciliarMovimientoModal({ movimiento, onClose, onAbrirFormulari
               <Select
                 label="Proveedor"
                 value={proveedorId}
-                onChange={(e) => setProveedorId(e.target.value)}
+                onChange={(e) => {
+                  const id = e.target.value;
+                  setProveedorId(id);
+                  setCuenta((actual) =>
+                    cuentaAlCambiarProveedor({
+                      cuentaActual: actual,
+                      cuentaTocadaAMano,
+                      proveedor: proveedores?.find((p) => p.id === id),
+                    }),
+                  );
+                }}
                 options={opcionesProveedor}
               />
             </div>

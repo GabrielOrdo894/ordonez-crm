@@ -24,6 +24,7 @@ import { porcentajeIva, tipoIvaPorDefecto, esServicioSegunCuenta } from '../iva'
 import type { Gasto, NuevoGasto } from './types';
 import { ProveedorForm } from '../proveedores/ProveedorForm';
 import type { Proveedor } from '../proveedores/types';
+import { cuentaAlCambiarProveedor } from '../proveedores/cuentaHabitual';
 import { CategoriaPicker } from './CategoriaPicker';
 import { cuentaLabel, GRUPOS_CATEGORIA } from './categorias';
 import { SelectorProveedor } from './SelectorProveedor';
@@ -259,6 +260,11 @@ export function GastoForm({
   const [arrastrando, setArrastrando] = useState(false);
   const [vistaPreviaAbierta, setVistaPreviaAbierta] = useState(false);
   const [creandoProveedor, setCreandoProveedor] = useState(false);
+  // La cuenta habitual del proveedor solo se propone mientras nadie haya elegido la cuenta: una que ya
+  // traía el gasto (edición, duplicado) o que se eligió aquí (categoría, plantilla, kilometraje) no se pisa.
+  const [cuentaTocadaAMano, setCuentaTocadaAMano] = useState(
+    () => !!(gasto?.cuenta_contable || duplicarDesde?.cuenta_contable),
+  );
   const [mostrandoCategorias, setMostrandoCategorias] = useState(false);
   const [modoImporte, setModoImporte] = useState<'total' | 'base'>('total');
   const [direccionVisita, setDireccionVisita] = useState('');
@@ -310,25 +316,52 @@ export function GastoForm({
     [proveedores],
   );
 
+  const conCuentaHabitual = (f: FormState, proveedor: Proveedor | null | undefined): FormState => {
+    const cuenta = cuentaAlCambiarProveedor({
+      cuentaActual: f.cuenta_contable,
+      cuentaTocadaAMano,
+      proveedor,
+    });
+    return cuenta === f.cuenta_contable
+      ? f
+      : { ...f, cuenta_contable: cuenta, categoria: cuentaLabel(cuenta) };
+  };
+
   const handleSeleccionarProveedor = (valor: string) => {
     if (valor === NUEVO_PROVEEDOR) {
       setCreandoProveedor(true);
       return;
     }
     const proveedor = proveedores?.find((p) => p.id === valor);
-    setForm((f) => ({
-      ...f,
-      proveedor_id: valor || null,
-      proveedor: proveedor?.razon_social ?? '',
-    }));
+    setForm((f) =>
+      conCuentaHabitual(
+        { ...f, proveedor_id: valor || null, proveedor: proveedor?.razon_social ?? '' },
+        proveedor,
+      ),
+    );
   };
 
   const handleProveedorCreado = (proveedor: Proveedor) => {
-    setForm((f) => ({ ...f, proveedor_id: proveedor.id, proveedor: proveedor.razon_social ?? '' }));
+    setForm((f) =>
+      conCuentaHabitual(
+        { ...f, proveedor_id: proveedor.id, proveedor: proveedor.razon_social ?? '' },
+        proveedor,
+      ),
+    );
     setCreandoProveedor(false);
   };
 
+  // "Registrar pago" de un pendiente (banco, /rapido) que ya trae proveedor pero no cuenta: se propone
+  // la habitual en cuanto se cargan los proveedores.
+  useEffect(() => {
+    if (!confirmarPago || !proveedores || !form.proveedor_id) return;
+    const proveedor = proveedores.find((p) => p.id === form.proveedor_id);
+    setForm((f) => conCuentaHabitual(f, proveedor));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [proveedores]);
+
   const aplicarPlantilla = (plantilla: (typeof PLANTILLAS_RAPIDAS)[number]) => {
+    setCuentaTocadaAMano(true);
     setForm((f) => ({
       ...f,
       categoria: cuentaLabel(plantilla.cuenta_contable),
@@ -338,6 +371,7 @@ export function GastoForm({
   };
 
   const activarKilometrico = () => {
+    setCuentaTocadaAMano(true);
     setForm((f) => ({
       ...f,
       es_kilometrico: true,
@@ -668,6 +702,7 @@ export function GastoForm({
           onVolver={() => setMostrandoCategorias(false)}
           onSeleccionar={(categoria, cuenta_contable) => {
             setForm((f) => ({ ...f, categoria, cuenta_contable }));
+            setCuentaTocadaAMano(true);
             setMostrandoCategorias(false);
           }}
         />

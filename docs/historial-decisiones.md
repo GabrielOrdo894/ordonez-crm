@@ -1218,3 +1218,19 @@ misma fecha. Se quitan el buscador y el filtro Todas/Pendientes/Recibidas, que y
 - `estadoPlazos`: el último plazo va siempre con la factura final; un acompte de más (AC-2026-0024 de Guarnieri,
   cobro de más que se descuenta al final) ya no lo marca como facturado. Test añadido.
 - Pendiente: `PendienteEnvioDetalle.tsx` (Solicitudes) sigue mostrando `nota_interna`.
+
+## 2026-12-12 — Cuenta contable habitual por proveedor (Plan A)
+
+- Columna nueva `proveedores.cuenta_contable_habitual` (texto, `^[0-9]{3,6}$`, migración
+  `20261212125121_proveedores_cuenta_contable_habitual.sql`). Relleno inicial aprobado por Gabriel y comprobado
+  contra su histórico de gastos pagados: ALKAIN 605 (20 de 26), EasyGas 6061 (12 de 13), Anthropic 626 (5 de 5),
+  Galban 604 (3 de 3), Leroy Merlin 601 (2 de 2), Lur Berri 6063 (2 de 3). El resto queda NULL.
+- `finanzas/proveedores/cuentaHabitual.ts` (con tests): `sugerirCuentaHabitual()` (≥ 2 gastos pagados y ≥ 60 % en la
+  misma cuenta) y `cuentaAlCambiarProveedor()`, que nunca pisa una cuenta elegida a mano.
+- `ProveedorForm`: selector «Cuenta contable habitual» con las mismas cuentas que el `CategoriaPicker` de Gastos y la
+  pista «Sugerida por su histórico» (clic para usarla) si el campo está vacío. `ProveedorPreview` la muestra.
+- `GastoForm`: al elegir o crear proveedor, y al abrir «Registrar pago» de un pendiente con proveedor y sin cuenta, se
+  propone la habitual. Cuenta «tocada a mano» = la que ya traía el gasto (edición, duplicado) o elegida aquí
+  (categoría, plantilla rápida, kilometraje): esa no se cambia.
+- Conciliación: en «Nuevo gasto» de `ConciliarMovimientoModal` el proveedor propone su cuenta si no se eligió otra;
+  `crearGastoPendienteDesdeMovimiento` usa la cuenta de la regla y, si no tiene, la habitual del proveedor.
