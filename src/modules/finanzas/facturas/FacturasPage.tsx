@@ -1,14 +1,14 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { Search, AlertTriangle, Check, Download, Undo2, Archive } from 'lucide-react';
+import { Search, Check, Download, Undo2, Archive } from 'lucide-react';
 import JSZip from 'jszip';
 import { supabase } from '../../../lib/supabase';
 import { notaSistema } from '../../../lib/notaSistema';
 import { descargarPdfFactura, obtenerPdfFactura } from '../../../lib/pdfFacturaCongelado';
 import { conAvisoDescarga } from '../../../lib/conAvisoDescarga';
 import { mensajeError } from '../../../lib/mensajeError';
-import { fechaCorta, hoyLocalIso } from '../../../lib/fechas';
+import { hoyLocalIso } from '../../../lib/fechas';
 import { numeroOrdenable } from '../../../lib/numeracion';
 import { registrarEvento } from '../../../lib/eventos';
 import { rectificarAsientosFacturaSiHaceFalta as rectificarSiHaceFalta, vaciarPagosFactura as vaciarPagos } from '../../../lib/pagosFactura';
@@ -17,12 +17,9 @@ import { useAuth } from '../../../hooks/useAuth';
 import { useToast } from '../../../hooks/useToast';
 import { useConfirmar } from '../../../hooks/useConfirm';
 import { useSeleccionMultiple } from '../../../hooks/useSeleccionMultiple';
-import { Table } from '../../../components/ui/Table';
-import { Badge } from '../../../components/ui/Badge';
 import { Select } from '../../../components/ui/Select';
 import { Input } from '../../../components/ui/Input';
 import { Button } from '../../../components/ui/Button';
-import { KpiRow } from '../../../components/ui/Kpi';
 import { BulkActionsBar } from '../../../components/ui/BulkActionsBar';
 import { AccionesFila, type AccionRapida } from '../../../components/ui/AccionesFila';
 import { DescargarZipModal } from '../../../components/ui/DescargarZipModal';
@@ -35,6 +32,9 @@ import { RegistrarPagoModal } from './RegistrarPagoModal';
 import { RecordatorioPagoModal } from './RecordatorioPagoModal';
 import { normalizarNombre } from '../../clientes/types';
 import { PrevisionCobros } from './PrevisionCobrosTab';
+import { saldosPendientes } from './previsionCobros';
+import { TRAMOS_DEUDA, cobradoEnPeriodo, diasRetraso, resumenTramos, tramoDeuda, type TramoDeuda } from './antiguedadDeuda';
+import { TablaFacturasDeuda, type GrupoFacturas, type RecordatorioLista } from './TablaFacturasDeuda';
 
 const ESTADOS_FILTRO = ['Todos', ...ESTADOS_COBRO];
 const TIPOS_FILTRO = [
@@ -58,25 +58,59 @@ function tipoFiltroDe(f: Factura): string {
   return f.presupuesto_id ? 'final' : 'normal';
 }
 
+// Vistas de la lista (diseño «Antigüedad de deuda», 2026-12-12): sustituyen al antiguo filtro por
+// estado de cobro.
+type VistaLista = 'abiertas' | 'todas' | 'cobradas' | 'rect';
+const VISTAS_LISTA: { value: VistaLista; label: string }[] = [
+  { value: 'abiertas', label: 'Por cobrar' },
+  { value: 'todas', label: 'Todas' },
+  { value: 'cobradas', label: 'Cobradas' },
+  { value: 'rect', label: 'Rectificativas' },
+];
+const PAISES_LISTA = [
+  { value: '', label: 'FR + ES' },
+  { value: 'Francia', label: 'Francia' },
+  { value: 'España', label: 'España' },
+];
+const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+
+function Segmentado<T extends string>({
+  opciones,
+  valor,
+  onChange,
+}: {
+  opciones: { value: T; label: string }[];
+  valor: T;
+  onChange: (v: T) => void;
+}) {
+  return (
+    <div className="inline-flex bg-gray-100 rounded-full p-[3px] gap-0.5">
+      {opciones.map((o) => (
+        <button
+          key={o.value}
+          type="button"
+          aria-pressed={valor === o.value}
+          onClick={() => onChange(o.value)}
+          className={`rounded-full px-3 py-1 text-xs transition-colors ${
+            valor === o.value ? 'bg-surface text-gray-900 font-medium shadow-sm' : 'text-gray-600 hover:text-gray-900'
+          }`}
+        >
+          {o.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 const PAISES_FILTRO = [
   { value: 'Todos', label: 'Todos' },
   { value: 'España', label: 'España' },
   { value: 'Francia', label: 'Francia' },
 ];
 
-const VARIANTE_ESTADO: Record<string, 'pendiente' | 'confirmada' | 'realizada' | 'cancelada' | 'vencida' | 'default'> = {
-  Pendiente: 'pendiente',
-  Cobrada: 'realizada',
-  'Cobrada parcialmente': 'confirmada',
-  Vencida: 'vencida',
-};
 
 function totalFactura(f: Factura) {
   return f.lineas.reduce((s, l) => s + (l.es_incluido ? 0 : l.total_con_iva), 0);
-}
-
-function totalFacturaSinIva(f: Factura) {
-  return f.lineas.reduce((s, l) => s + (l.es_incluido ? 0 : l.total_sin_iva), 0);
 }
 
 export default function FacturasPage() {
@@ -88,7 +122,9 @@ export default function FacturasPage() {
   const navigate = useNavigate();
   const [vista, setVista] = useState<'listado' | 'prevision'>('listado');
   const [busqueda, setBusqueda] = useState('');
-  const [filtroEstado, setFiltroEstado] = useState('Todos');
+  const [vistaLista, setVistaLista] = useState<VistaLista>('abiertas');
+  const [filtroPais, setFiltroPais] = useState('');
+  const [tramo, setTramo] = useState<TramoDeuda | null>(null);
   const [filtroTipo, setFiltroTipo] = useState('Todos');
   const [desde, setDesde] = useState('');
   const [hasta, setHasta] = useState('');
@@ -146,6 +182,29 @@ export default function FacturasPage() {
     () => (facturasSinOrdenar ? [...facturasSinOrdenar].sort((a, b) => numeroOrdenable(b.numero) - numeroOrdenable(a.numero)) : facturasSinOrdenar),
     [facturasSinOrdenar],
   );
+
+  // Cobros reales (pagos_factura, sin anulados) para el saldo de cada factura y lo cobrado en el mes.
+  const { data: pagos, isLoading: cargandoPagos } = useQuery({
+    queryKey: ['pagos_factura', 'lista-facturas'],
+    queryFn: async () => {
+      const { data, error } = await supabase.from('pagos_factura').select('factura_id, monto, fecha').is('anulado_en', null);
+      if (error) throw error;
+      return data as { factura_id: string; monto: number; fecha: string }[];
+    },
+  });
+
+  // Pasos automáticos 1/3–3/3 de recordatorio-pago-automatico (los manuales no llevan paso).
+  const { data: recordatorios } = useQuery({
+    queryKey: ['recordatorios_pago', 'lista-facturas'],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('recordatorios_pago')
+        .select('factura_id, paso, estado, programado_en')
+        .not('paso', 'is', null);
+      if (error) throw error;
+      return data as RecordatorioLista[];
+    },
+  });
 
   const eliminarMutation = useMutation({
     mutationFn: async (f: Factura) => {
@@ -252,11 +311,45 @@ export default function FacturasPage() {
     onError: (error) => toast.error(error.message),
   });
 
+  const hoy = hoyLocalIso();
+
+  const saldos = useMemo(() => saldosPendientes(facturas ?? [], pagos ?? []), [facturas, pagos]);
+  const cobradoPorFactura = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const p of pagos ?? []) m.set(p.factura_id, (m.get(p.factura_id) ?? 0) + Number(p.monto));
+    return m;
+  }, [pagos]);
+  const retrasos = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const f of facturas ?? []) m.set(f.id, diasRetraso(f.fecha_vence, hoy));
+    return m;
+  }, [facturas, hoy]);
+  const recordatoriosPorFactura = useMemo(() => {
+    const m = new Map<string, RecordatorioLista[]>();
+    for (const r of recordatorios ?? []) m.set(r.factura_id, [...(m.get(r.factura_id) ?? []), r]);
+    return m;
+  }, [recordatorios]);
+
+  // Facturas con saldo pendiente (no rectificativas, sin estructura_anterior: saldosPendientes ya
+  // las deja fuera), del país elegido.
+  const abiertas = useMemo(
+    () => (facturas ?? []).filter((f) => saldos.has(f.id) && (!filtroPais || f.pais === filtroPais)),
+    [facturas, saldos, filtroPais],
+  );
+  const tramos = useMemo(
+    () => resumenTramos(abiertas.map((f) => ({ saldo: saldos.get(f.id) ?? 0, retraso: retrasos.get(f.id) ?? 0 }))),
+    [abiertas, saldos, retrasos],
+  );
+
   const filtradas = useMemo(() => {
     if (!facturas) return [];
     const q = busqueda.trim().toLowerCase();
     return facturas.filter((f) => {
-      if (filtroEstado !== 'Todos' && f.estado_cobro !== filtroEstado) return false;
+      if (filtroPais && f.pais !== filtroPais) return false;
+      if (vistaLista === 'abiertas' && !saldos.has(f.id)) return false;
+      if (vistaLista === 'cobradas' && f.estado_cobro !== 'Cobrada') return false;
+      if (vistaLista === 'rect' && f.tipo !== 'rectificativa') return false;
+      if (vistaLista === 'abiertas' && tramo !== null && tramoDeuda(retrasos.get(f.id) ?? 0) !== tramo) return false;
       if (filtroTipo !== 'Todos' && tipoFiltroDe(f) !== filtroTipo) return false;
       if (desde && (!f.fecha_factura || f.fecha_factura < desde)) return false;
       if (hasta && (!f.fecha_factura || f.fecha_factura > hasta)) return false;
@@ -270,7 +363,22 @@ export default function FacturasPage() {
         return false;
       return true;
     });
-  }, [facturas, busqueda, filtroEstado, filtroTipo, desde, hasta]);
+  }, [facturas, busqueda, filtroPais, vistaLista, saldos, tramo, retrasos, filtroTipo, desde, hasta]);
+
+  // En «Por cobrar», agrupadas por tramo (de más antiguo a más reciente) y, dentro, por retraso.
+  const grupos = useMemo<GrupoFacturas[]>(() => {
+    if (vistaLista !== 'abiertas') return [{ tramo: null, filas: filtradas }];
+    return [...TRAMOS_DEUDA].reverse().map((t) => ({
+      tramo: t.k,
+      filas: filtradas
+        .filter((f) => tramoDeuda(retrasos.get(f.id) ?? 0) === t.k)
+        .sort(
+          (a, b) =>
+            (retrasos.get(b.id) ?? 0) - (retrasos.get(a.id) ?? 0) ||
+            (a.fecha_vence ?? '9999').localeCompare(b.fecha_vence ?? '9999'),
+        ),
+    }));
+  }, [vistaLista, filtradas, retrasos]);
 
   const paraZip = useMemo(() => {
     if (!facturas) return [];
@@ -284,37 +392,31 @@ export default function FacturasPage() {
     });
   }, [facturas, zipEstado, zipTipo, zipPais, zipDesde, zipHasta]);
 
-  const kpis = useMemo(() => {
+  const resumen = useMemo(() => {
     // Sin las facturas de la etapa de autónomo (estructura_anterior): no son de la EURL e inflaban
     // "Ingresos Francia" en 15.707,59 € (auditoría 2026-09-29). Siguen en la lista de abajo.
     const todas = (facturas ?? []).filter((f) => !f.estructura_anterior);
-    const pendientes = todas.filter((f) => f.estado_cobro === 'Pendiente' || f.estado_cobro === 'Cobrada parcialmente').length;
-    const cobradas = todas.filter((f) => f.estado_cobro === 'Cobrada');
-    const vencidas = todas.filter((f) => f.estado_cobro === 'Vencida');
-    const sinIva = (lista: Factura[]) => lista.reduce((s, f) => s + totalFacturaSinIva(f), 0);
-    const conIva = (lista: Factura[]) => lista.reduce((s, f) => s + totalFactura(f), 0);
-    const facturadoPais = (pais: string) => conIva(todas.filter((f) => f.pais === pais));
-    return [
-      { label: 'Total facturas', valor: todas.length },
-      { label: 'Pendientes de cobro', valor: pendientes },
-      // "Facturado", no "Ingresos": suma todas las facturas emitidas, cobradas o no (lo cobrado está en
-      // "Cobradas" y en Contabilidad → Libro de ingresos).
-      { label: 'Facturado Francia (con IVA)', valor: formatearPrecio(facturadoPais('Francia')), acento: true },
-      { label: 'Facturado España (con IVA)', valor: formatearPrecio(facturadoPais('España')) },
-      {
-        label: `Cobradas (${cobradas.length})`,
-        valor: `${formatearPrecio(sinIva(cobradas))} sin IVA`,
-        valorSecundario: `${formatearPrecio(conIva(cobradas))} con IVA`,
-        acento: true,
-      },
-      {
-        label: `Vencidas (${vencidas.length})`,
-        valor: `${formatearPrecio(sinIva(vencidas))} sin IVA`,
-        valorSecundario: `${formatearPrecio(conIva(vencidas))} con IVA`,
-        acento: vencidas.length > 0,
-      },
-    ];
-  }, [facturas]);
+    const anteriores = new Set((facturas ?? []).filter((f) => f.estructura_anterior).map((f) => f.id));
+    const facturadoPais = (pais: string) =>
+      todas.filter((f) => f.pais === pais).reduce((s, f) => s + totalFactura(f), 0);
+    const mes = hoy.slice(0, 7);
+    return {
+      pendiente: tramos.reduce((s, t) => s + t.importe, 0),
+      nPendiente: tramos.reduce((s, t) => s + t.cantidad, 0),
+      vencido: tramos.filter((t) => t.k > 0).reduce((s, t) => s + t.importe, 0),
+      // Lo cobrado sale de pagos_factura (fecha real del cobro), no de la fecha de la factura.
+      cobradoMes: cobradoEnPeriodo(pagos ?? [], `${mes}-01`, `${mes}-31`, anteriores),
+      nombreMes: MESES[Number(hoy.slice(5, 7)) - 1],
+      // "Facturado", no "Ingresos": todas las facturas emitidas, cobradas o no.
+      facturadoFr: facturadoPais('Francia'),
+      facturadoEs: facturadoPais('España'),
+    };
+  }, [facturas, pagos, tramos, hoy]);
+
+  const elegirTramo = (k: TramoDeuda) => {
+    setTramo((t) => (t === k ? null : k));
+    setVistaLista('abiertas');
+  };
 
   const handleEliminar = async (f: Factura) => {
     if (!(await confirmar(`¿Eliminar la factura ${f.numero ?? ''}? Se moverá a la Papelera.`))) return;
@@ -332,7 +434,7 @@ export default function FacturasPage() {
   };
 
   const abrirZip = () => {
-    setZipEstado(filtroEstado);
+    setZipEstado(vistaLista === 'cobradas' ? 'Cobrada' : 'Todos');
     setZipTipo('Todos');
     setZipDesde(desde);
     setZipHasta(hasta);
@@ -474,14 +576,76 @@ export default function FacturasPage() {
         </Button>
       </div>
 
-      <div className="flex items-end gap-2 mb-4 flex-wrap">
-        <Select
-          label="Estado de cobro"
-          options={ESTADOS_FILTRO.map((e) => ({ value: e, label: e }))}
-          value={filtroEstado}
-          onChange={(e) => setFiltroEstado(e.target.value)}
-          className="w-48"
+      {(() => {
+        const totalTramos = tramos.reduce((x, t) => x + t.importe, 0);
+        return (
+          <section className="bg-surface border border-gray-200 rounded-sm px-4 pt-4 pb-3 mb-4" aria-label="Antigüedad de la deuda">
+            <p className="text-sm text-gray-500 mb-3">
+              <b className="text-gray-900 font-semibold">{formatearPrecio(resumen.pendiente)}</b> por cobrar en {resumen.nPendiente}{' '}
+              factura{resumen.nPendiente === 1 ? '' : 's'} ·{' '}
+              <b className="text-red-600 font-semibold">{formatearPrecio(resumen.vencido)}</b> vencido · cobrado en {resumen.nombreMes}{' '}
+              <b className="text-gray-900 font-semibold">{formatearPrecio(resumen.cobradoMes)}</b>
+              <span className="text-gray-400">
+                {' '}
+                · facturado Francia {formatearPrecio(resumen.facturadoFr)} · España {formatearPrecio(resumen.facturadoEs)} (con IVA)
+              </span>
+            </p>
+            <div className="flex items-center gap-2.5">
+              <span className="text-xs uppercase tracking-wide text-gray-400 font-medium">Por cobrar según antigüedad</span>
+              <span className="text-xs text-gray-400 hidden sm:inline">Pulsa un tramo para filtrar la tabla</span>
+            </div>
+            <div className="flex h-8 rounded-sm overflow-hidden gap-0.5 my-3 bg-gray-100">
+              {totalTramos > 0 &&
+                tramos.map((t) =>
+                  t.importe > 0 ? (
+                    <button
+                      key={t.k}
+                      type="button"
+                      onClick={() => elegirTramo(t.k)}
+                      aria-pressed={tramo === t.k}
+                      title={`${TRAMOS_DEUDA[t.k].nombre}: ${formatearPrecio(t.importe)}`}
+                      style={{ flex: t.importe / totalTramos }}
+                      className={`${TRAMOS_DEUDA[t.k].color} hover:opacity-85 transition-opacity ${tramo === t.k ? 'ring-2 ring-inset ring-gray-900' : ''}`}
+                    />
+                  ) : null,
+                )}
+            </div>
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
+              {tramos.map((t) => (
+                <button
+                  key={t.k}
+                  type="button"
+                  onClick={() => elegirTramo(t.k)}
+                  aria-pressed={tramo === t.k}
+                  className={`text-left rounded-sm px-2.5 py-2 border transition-colors ${
+                    tramo === t.k ? 'border-gray-200 bg-gray-50' : 'border-transparent hover:bg-gray-50'
+                  }`}
+                >
+                  <span className="flex items-center text-xs uppercase tracking-wide text-gray-400 font-medium">
+                    <span className={`inline-block w-[9px] h-[9px] rounded-[3px] mr-1.5 ${TRAMOS_DEUDA[t.k].color}`} />
+                    {TRAMOS_DEUDA[t.k].nombre}
+                  </span>
+                  <span className="block text-[17px] font-semibold tabular-nums text-gray-900 mt-0.5">{formatearPrecio(t.importe)}</span>
+                  <span className="block text-xs text-gray-400">
+                    {t.cantidad} factura{t.cantidad === 1 ? '' : 's'} · {totalTramos > 0 ? Math.round((t.importe / totalTramos) * 100) : 0} %
+                  </span>
+                </button>
+              ))}
+            </div>
+          </section>
+        );
+      })()}
+
+      <div className="flex items-end gap-2.5 mb-3 flex-wrap">
+        <Segmentado
+          opciones={VISTAS_LISTA}
+          valor={vistaLista}
+          onChange={(v) => {
+            setVistaLista(v);
+            if (v !== 'abiertas') setTramo(null);
+          }}
         />
+        <Segmentado opciones={PAISES_LISTA} valor={filtroPais} onChange={setFiltroPais} />
         <Select
           label="Tipo"
           options={TIPOS_FILTRO_LISTA}
@@ -491,9 +655,12 @@ export default function FacturasPage() {
         />
         <Input label="Fecha desde" type="date" value={desde} onChange={(e) => setDesde(e.target.value)} className="w-40" />
         <Input label="Fecha hasta" type="date" value={hasta} onChange={(e) => setHasta(e.target.value)} className="w-40" />
+        {tramo !== null && (
+          <button type="button" onClick={() => setTramo(null)} className="text-xs text-brand hover:underline mb-2">
+            Quitar filtro «{TRAMOS_DEUDA[tramo].nombre}»
+          </button>
+        )}
       </div>
-
-      <KpiRow items={kpis} />
 
       <BulkActionsBar
         count={seleccion.size}
@@ -517,89 +684,47 @@ export default function FacturasPage() {
       />
 
       <div className="bg-surface border border-gray-200 rounded-sm overflow-hidden">
-        <Table
-          loading={isLoading}
-          data={filtradas}
-          emptyMessage="No hay facturas"
-          onRowClick={(f) => setViendoId(f.id)}
+        <TablaFacturasDeuda
+          grupos={grupos}
+          loading={isLoading || cargandoPagos}
+          hoy={hoy}
+          saldos={saldos}
+          cobrado={cobradoPorFactura}
+          retrasos={retrasos}
+          recordatorios={recordatoriosPorFactura}
           seleccion={seleccion}
           onToggleFila={toggleFila}
           onToggleTodas={toggleTodas}
-          columns={[
-            {
-              key: 'numero',
-              label: 'Factura',
-              sortValue: (f) => numeroOrdenable(f.numero),
-              render: (f) => (
-                <div className="min-w-0">
-                  <p className="font-semibold text-gray-900 truncate">
-                    {f.numero ?? '—'}
-                    {f.titulo && <span className="font-normal text-gray-500"> · {f.titulo}</span>}
-                  </p>
-                  <p className="text-xs text-gray-500 truncate">{f.cliente_nombre}</p>
-                  <p className="text-xs text-gray-400">
-                    {fechaCorta(f.fecha_factura)} → {fechaCorta(f.fecha_vence)}
-                  </p>
-                </div>
-              ),
-            },
-            {
-              key: 'base',
-              label: 'Base (sin IVA)',
-              sortValue: (f) => totalFacturaSinIva(f),
-              render: (f) => formatearPrecio(totalFacturaSinIva(f)),
-            },
-            {
-              key: 'total',
-              label: 'Total (con IVA)',
-              sortValue: (f) => totalFactura(f),
-              render: (f) => formatearPrecio(totalFactura(f)),
-            },
-            {
-              key: 'estado_cobro',
-              label: 'Estado',
-              render: (f) => (
-                <span className="flex items-center gap-1.5">
-                  {f.estado_cobro === 'Vencida' && <AlertTriangle size={13} className="text-red-600" />}
-                  <Badge variant={VARIANTE_ESTADO[f.estado_cobro] ?? 'default'}>{f.estado_cobro}</Badge>
-                </span>
-              ),
-            },
-            {
-              key: 'acciones',
-              label: '',
-              sortable: false,
-              render: (f) => (
-                <AccionesFila
-                  rapidas={rapidasFactura(f)}
-                  menu={[
-                    { label: 'Editar', onClick: () => setFacturaSeleccionada(f) },
-                    { label: 'Descargar PDF', onClick: () => handleDescargarPdf(f) },
-                    {
-                      label: 'Recordar pago',
-                      onClick: () => setRecordandoPago(f),
-                      oculto: f.estado_cobro === 'Cobrada' || f.tipo === 'rectificativa',
-                    },
-                    {
-                      label: f.tipo === 'rectificativa' ? 'Reembolsos al cliente' : f.estado_cobro === 'Cobrada' ? 'Ver pagos' : 'Registrar pago',
-                      onClick: () => setRegistrandoPago(f),
-                    },
-                    {
-                      label: 'Anular todos los pagos',
-                      onClick: () => quitarPagoMutation.mutate(f),
-                      oculto: !(f.monto_pagado ?? 0),
-                    },
-                    {
-                      label: 'Crear factura rectificativa',
-                      onClick: () => setRectificandoDesde(f),
-                      oculto: f.tipo === 'rectificativa',
-                    },
-                    { label: 'Eliminar', onClick: () => handleEliminar(f), destructivo: true },
-                  ]}
-                />
-              ),
-            },
-          ]}
+          onAbrir={(f) => setViendoId(f.id)}
+          acciones={(f) => (
+            <AccionesFila
+              rapidas={rapidasFactura(f)}
+              menu={[
+                { label: 'Editar', onClick: () => setFacturaSeleccionada(f) },
+                { label: 'Descargar PDF', onClick: () => handleDescargarPdf(f) },
+                {
+                  label: 'Recordar pago',
+                  onClick: () => setRecordandoPago(f),
+                  oculto: f.estado_cobro === 'Cobrada' || f.tipo === 'rectificativa',
+                },
+                {
+                  label: f.tipo === 'rectificativa' ? 'Reembolsos al cliente' : f.estado_cobro === 'Cobrada' ? 'Ver pagos' : 'Registrar pago',
+                  onClick: () => setRegistrandoPago(f),
+                },
+                {
+                  label: 'Anular todos los pagos',
+                  onClick: () => quitarPagoMutation.mutate(f),
+                  oculto: !(f.monto_pagado ?? 0),
+                },
+                {
+                  label: 'Crear factura rectificativa',
+                  onClick: () => setRectificandoDesde(f),
+                  oculto: f.tipo === 'rectificativa',
+                },
+                { label: 'Eliminar', onClick: () => handleEliminar(f), destructivo: true },
+              ]}
+            />
+          )}
         />
       </div>
 
