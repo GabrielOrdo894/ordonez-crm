@@ -1561,3 +1561,23 @@ tabulares), Ajustes propuesta 9 (centro de control, buscador, registro de cambio
 Presupuestos propuesta 7, ficha de cliente por obra (propuesta 8), Facturas 1, Proveedores 2, Visitas 3 +
 calendario 9 y Contabilidad (pestañas 1, estilo 5, banco 3, cabeceras 9). Migraciones `presupuestos_vistas` y
 `config_cambios` aplicadas en producción con su versión real. Móvil queda pendiente de que Gabriel diga la propuesta.
+
+## 2026-12-13 — Animaciones de las propuestas en Presupuestos, Facturas, Proveedores y Visitas
+
+Gabriel permite ya las animaciones y quiere las que se vieron en las propuestas elegidas el 12/12. Copiadas de los
+artefactos (duraciones 160/320/600 ms y curva `cubic-bezier(.2,.7,.2,1)`, muelle en tarjetas y bloques) en
+`src/styles/animaciones-finanzas-visitas.css`, importado en `main.tsx`. Todo dentro de
+`prefers-reduced-motion: no-preference`: con «reducir movimiento» no se anima nada (y el cambio de vista de
+Presupuestos y el FLIP de Facturas lo comprueban con `matchMedia`).
+- **Presupuestos (P7)**: al cambiar «Por país» / «Juntos» las mitades salen hacia los lados y las nuevas entran
+  deslizándose (320 ms); los KPI entran escalonados (45 ms) al cambiar el juego de tarjetas y la barra de fases crece
+  desde la izquierda (600 ms).
+- **Facturas (P1)**: las filas se reordenan con FLIP al cambiar vista, país o tramo, las nuevas suben 6 px; la barra
+  de cobrado transiciona en 600 ms; el detalle entra subiendo.
+- **Proveedores (P2)**: tarjetas que aparecen escalonadas (40 ms) al cambiar de oficio o búsqueda y se levantan
+  2 px al pasar el ratón; la ficha entra subiendo y las barras del gasto por mes crecen desde abajo.
+- **Visitas (P3) / Calendario (P9)**: el panel entra deslizándose (tabla desde la izquierda, calendario y detalle
+  desde la derecha); las filas se desplazan 2 px al pasar el ratón; los bloques de la semana crecen desde la
+  izquierda escalonados (35 ms) solo al entrar, no al cambiar de semana o filtro (como en la maqueta).
+- Regla técnica: las entradas usan `animation-fill-mode: backwards` (o keyframes sin `to`) para no dejar un
+  `transform` puesto, que rompería los menús `position: fixed` de dentro.

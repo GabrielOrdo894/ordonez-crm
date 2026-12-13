@@ -34,7 +34,7 @@ export function VisitaFilaTarjeta({ visita: v, ahora, hoy, seleccionada, onToggl
   return (
     <div
       onClick={onAbrir}
-      className={`group grid grid-cols-[18px_64px_1fr_auto] md:grid-cols-[18px_88px_1.15fr_1fr_190px_120px_auto] items-center gap-3 md:gap-4 rounded-sm border bg-surface px-4 py-3 cursor-pointer transition-colors hover:border-brand ${
+      className={`group grid grid-cols-[18px_64px_1fr_auto] md:grid-cols-[18px_88px_1.15fr_1fr_190px_120px_auto] items-center gap-3 md:gap-4 rounded-sm border bg-surface px-4 py-3 cursor-pointer anim-fila-visita hover:border-brand ${
         seleccionada ? 'border-brand' : 'border-gray-200'
       }`}
     >

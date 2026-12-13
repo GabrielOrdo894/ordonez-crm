@@ -253,6 +253,7 @@ export default function ProveedoresPage() {
 
   const total = proveedores?.length ?? 0;
   const visibles = secciones.filter((sec) => seccion === 'Todos' || seccion === sec.id);
+  let indiceTarjeta = 0;
 
   return (
     <div>
@@ -340,6 +341,9 @@ export default function ProveedoresPage() {
         <p className="text-sm text-gray-500">Ningún proveedor coincide.</p>
       )}
 
+      {/* Propuesta 2: al cambiar de oficio o de búsqueda las tarjetas se vuelven a montar y aparecen
+          escalonadas (40 ms entre una y otra). */}
+      <div key={`${seccion}|${busqueda}`}>
       {visibles.map((sec) => {
         if (sec.proveedores.length === 0) return null;
         const Icono = sec.icono;
@@ -357,6 +361,7 @@ export default function ProveedoresPage() {
             </div>
             <div className="grid grid-cols-[repeat(auto-fill,minmax(270px,1fr))] gap-3">
               {sec.proveedores.map((p) => {
+                const orden = indiceTarjeta++;
                 const r = resumen.get(p.id);
                 const falta = datosQueFaltan(p);
                 const tel = digitosTelefono(p.telefono);
@@ -369,7 +374,8 @@ export default function ProveedoresPage() {
                     onKeyDown={(e) => {
                       if (e.key === 'Enter') setProveedorEnPreview(p);
                     }}
-                    className={`bg-surface border rounded-sm p-4 flex flex-col gap-3 cursor-pointer transition-colors hover:border-brand-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand ${
+                    style={{ animationDelay: `${orden * 40}ms` }}
+                    className={`anim-tarjeta-prov bg-surface border rounded-sm p-4 flex flex-col gap-3 cursor-pointer hover:border-brand-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand ${
                       seleccion.has(p.id) ? 'border-brand' : 'border-gray-200'
                     }`}
                   >
@@ -481,6 +487,7 @@ export default function ProveedoresPage() {
           </section>
         );
       })}
+      </div>
 
       <DescargarZipModal
         open={zipAbierto}

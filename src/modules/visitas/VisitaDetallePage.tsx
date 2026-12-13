@@ -81,7 +81,7 @@ export default function VisitaDetallePage() {
   );
 
   return (
-    <div className="max-w-3xl mx-auto">
+    <div className="max-w-3xl mx-auto anim-panel">
       <div className="flex items-center justify-between gap-2 flex-wrap mb-4">
         <button
           onClick={() => navigate('/calendario')}

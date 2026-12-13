@@ -39,16 +39,20 @@ export function KpisPresupuestos({
     </>
   );
 
+  // Al cambiar el juego de tarjetas (filtro de estado) se vuelven a montar y entran escalonadas (P7).
+  const clave = kpis.tarjetas.map((t) => t.label).join('|');
+
   return (
     <div>
       <div
-        key={kpis.tarjetas.map((t) => t.label).join('|')}
-        className="grid gap-2.5 motion-safe:animate-[fade-in_200ms_ease-out]"
+        key={clave}
+        className="grid gap-2.5"
         style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))' }}
       >
-        {kpis.tarjetas.map((k) => {
+        {kpis.tarjetas.map((k, i) => {
           const activa = !!k.subfiltro && k.subfiltro === subfiltro;
-          const clase = `group ${fondo} border rounded-sm px-3 py-2.5 text-left min-w-0 ${
+          const retraso = { animationDelay: `${i * 45}ms` };
+          const clase = `anim-kpi-entra group ${fondo} border rounded-sm px-3 py-2.5 text-left min-w-0 ${
             activa ? 'border-brand bg-brand-light ring-1 ring-brand' : 'border-gray-200'
           }`;
           if (k.subfiltro || k.irEstado)
@@ -59,12 +63,13 @@ export function KpisPresupuestos({
                 aria-pressed={k.subfiltro ? activa : undefined}
                 onClick={() => (k.subfiltro ? onSubfiltro(k.subfiltro) : onEstado(k.irEstado!))}
                 className={`${clase} hover:border-brand-hover`}
+                style={retraso}
               >
                 {contenido(k, true)}
               </button>
             );
           return (
-            <div key={k.label} className={clase}>
+            <div key={k.label} className={clase} style={retraso}>
               {contenido(k, false)}
             </div>
           );
@@ -72,11 +77,11 @@ export function KpisPresupuestos({
       </div>
       {kpis.barra && (
         <>
-          <div className="flex h-2 rounded-full overflow-hidden bg-gray-100 mt-3 mb-1.5">
+          <div key={clave} className="flex h-2 rounded-full overflow-hidden bg-gray-100 mt-3 mb-1.5">
             {kpis.barra.map((b) => (
               <i
                 key={b.label}
-                className="h-full block"
+                className="anim-barra-x h-full block"
                 style={{ width: `${b.peso * 100}%`, backgroundColor: b.color }}
               />
             ))}

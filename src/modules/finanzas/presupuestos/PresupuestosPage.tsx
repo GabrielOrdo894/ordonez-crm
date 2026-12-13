@@ -491,6 +491,31 @@ export default function PresupuestosPage() {
     setFiltroTipo(t);
     setSubfiltro(null);
   };
+  // Animación de la propuesta 7: al pasar de «Por país» a «Juntos» (o al revés) las mitades salen hacia los
+  // lados en 320 ms y las nuevas entran deslizándose. Con «reducir movimiento» el cambio es inmediato.
+  const [transicionModo, setTransicionModo] = useState<'sale' | 'entra' | null>(null);
+  const cambiarModo = (m: 'pais' | 'juntos') => {
+    if (m === modo || transicionModo === 'sale') return;
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      setModo(m);
+      return;
+    }
+    setTransicionModo('sale');
+    window.setTimeout(() => {
+      setModo(m);
+      setTransicionModo('entra');
+    }, 320);
+  };
+  const animPanel = (i: number) =>
+    transicionModo === 'sale'
+      ? i === 0
+        ? 'anim-pane-sale-izq'
+        : 'anim-pane-sale-der'
+      : transicionModo === 'entra'
+        ? i === 0
+          ? 'anim-pane-entra-der'
+          : 'anim-pane-entra-izq'
+        : '';
   const verSolo = (c: PaisCodigo | null) => {
     setSolo(c);
     if (c) setModo('pais');
@@ -940,10 +965,10 @@ export default function PresupuestosPage() {
     </div>
   );
 
-  const panelPais = (c: PaisCodigo) => (
+  const panelPais = (c: PaisCodigo, i: number) => (
     <section
       key={c}
-      className={`min-w-0 px-4 py-4 ${c === 'FR' ? 'bg-[#f6f7f9]' : 'bg-[#f9f6f3]'} border border-gray-200 rounded-sm`}
+      className={`${animPanel(i)} min-w-0 px-4 py-4 ${c === 'FR' ? 'bg-[#f6f7f9]' : 'bg-[#f9f6f3]'} border border-gray-200 rounded-sm`}
     >
       <div className="flex items-start gap-3 flex-wrap">
         <button
@@ -1006,7 +1031,7 @@ export default function PresupuestosPage() {
         <Segmentos
           etiqueta="Vista"
           valor={modo}
-          onChange={setModo}
+          onChange={cambiarModo}
           opciones={[
             { value: 'pais', label: <><Columns2 size={14} /> Por país</> },
             { value: 'juntos', label: <><Rows3 size={14} /> Juntos</> },
@@ -1155,10 +1180,10 @@ export default function PresupuestosPage() {
 
       {modo === 'pais' ? (
         <div className={`grid gap-4 ${solo ? '' : 'xl:grid-cols-2'}`}>
-          {solo ? panelPais(solo) : [panelPais('FR'), panelPais('ES')]}
+          {solo ? panelPais(solo, 0) : [panelPais('FR', 0), panelPais('ES', 1)]}
         </div>
       ) : (
-        <section>
+        <section className={animPanel(0)}>
           <div className="mb-3">
             <h2 className="text-xl font-semibold text-gray-900">Francia y España juntos</h2>
             <p className="text-xs text-gray-500">

@@ -74,7 +74,7 @@ export function ProveedorPreview({ proveedor, onVolver, onEditar }: ProveedorPre
   ];
 
   return (
-    <div className="max-w-5xl mx-auto animate-[scale-in_180ms_ease-out]">
+    <div className="max-w-5xl mx-auto anim-ficha-prov">
       <button onClick={onVolver} className="flex items-center gap-1.5 text-sm text-gray-500 hover:text-gray-800 mb-3">
         <ArrowLeft size={15} />
         Volver a proveedores
@@ -128,7 +128,7 @@ export function ProveedorPreview({ proveedor, onVolver, onEditar }: ProveedorPre
             {cifras.porMes.map((v, i) => (
               <div key={i} className="flex-1 h-full flex flex-col justify-end items-center gap-1.5">
                 <div
-                  className="w-full max-w-[28px] bg-brand rounded-t-sm"
+                  className="anim-barra-y w-full max-w-[28px] bg-brand rounded-t-sm"
                   style={{ height: `${Math.max(2, (v / cifras.maxMes) * 100)}%`, opacity: v ? 1 : 0.15 }}
                   title={`${MESES[i]}: ${formatearPrecio(v)}`}
                 />
