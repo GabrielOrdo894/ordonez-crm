@@ -9,7 +9,7 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import {
   CLASES_ESTADO,
   ETIQUETA_ESTADO,
@@ -22,11 +22,12 @@ import {
   useUsoIaMes,
   type EstadoConexion,
 } from './useEstadoAjustes';
+import '../../styles/animaciones-contabilidad-ajustes-clientes.css';
 
 export function EstadoPill({ estado, etiqueta }: { estado: EstadoConexion; etiqueta?: string }) {
   return (
     <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-medium whitespace-nowrap ${CLASES_ESTADO[estado].pill}`}>
-      <span className="w-1.5 h-1.5 rounded-full bg-current" />
+      <span className={`w-1.5 h-1.5 rounded-full bg-current ${estado === 'ok' ? 'anim-latido' : ''}`} />
       {etiqueta ?? ETIQUETA_ESTADO[estado]}
     </span>
   );
@@ -36,6 +37,26 @@ const fechaCambio = (iso: string) => new Date(iso).toLocaleDateString('es', { da
 const fechaBloqueo = (iso: string) =>
   new Date(`${iso}T00:00:00`).toLocaleDateString('es', { day: '2-digit', month: 'short', year: '2-digit' });
 const usd = (n: number) => n.toLocaleString('es', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+const reducirMovimiento = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+
+// Cuenta de 0 a `fin` en 600 ms con salida suave (propuesta 9 de Ajustes). Solo cambia lo que se ve.
+function useContadorAnimado(fin: number) {
+  const [valor, setValor] = useState(0);
+  useEffect(() => {
+    if (reducirMovimiento()) return;
+    const inicio = performance.now();
+    let id = 0;
+    const paso = (t: number) => {
+      const p = Math.min(1, (t - inicio) / 600);
+      setValor(fin * (1 - Math.pow(1 - p, 3)));
+      if (p < 1) id = requestAnimationFrame(paso);
+    };
+    id = requestAnimationFrame(paso);
+    return () => cancelAnimationFrame(id);
+  }, [fin]);
+  return reducirMovimiento() ? fin : valor;
+}
 
 type Props = {
   fechaBloqueoContable: string | null;
@@ -53,6 +74,7 @@ export function CentroControl({ fechaBloqueoContable, iaPresupuestoMensual, dato
   const { data: directrices } = useDirectricesActivas();
   const { data: registro } = useRegistroCambiosConfig();
   const ultimos = (registro?.filas ?? []).slice(0, 3);
+  const usoIaVisible = useContadorAnimado(usoIa ?? 0);
   const pctIa = iaPresupuestoMensual > 0 ? Math.min(100, Math.round(((usoIa ?? 0) / iaPresupuestoMensual) * 100)) : 0;
 
   return (
@@ -116,10 +138,14 @@ export function CentroControl({ fechaBloqueoContable, iaPresupuestoMensual, dato
           </Tarjeta>
           <Tarjeta icono={Sparkles} titulo="Gasto de IA del mes" onClick={() => onIr('bloque-uso-ia', 'ia-presupuesto')}>
             <Grande>
-              {usd(usoIa ?? 0)} $ <small className="text-sm font-medium text-gray-500">de {usd(iaPresupuestoMensual)} $</small>
+              {usd(usoIaVisible)} $ <small className="text-sm font-medium text-gray-500">de {usd(iaPresupuestoMensual)} $</small>
             </Grande>
             <div className="h-2 rounded-full bg-gray-100 overflow-hidden">
-              <div className={`h-full rounded-full ${pctIa >= 100 ? 'bg-red-700' : 'bg-brand'}`} style={{ width: `${pctIa}%` }} />
+              <div
+                key={pctIa}
+                className={`h-full rounded-full anim-barra-x ${pctIa >= 100 ? 'bg-red-700' : 'bg-brand'}`}
+                style={{ width: `${pctIa}%` }}
+              />
             </div>
           </Tarjeta>
           <Tarjeta icono={Trash2} titulo="Papelera" onClick={() => navigate('/papelera')}>
@@ -189,7 +215,7 @@ function Tarjeta({ icono: Icono, titulo, onClick, children }: { icono: LucideIco
     <button
       type="button"
       onClick={onClick}
-      className="flex flex-col gap-3 min-w-0 text-left bg-surface border border-gray-200 rounded-sm px-4 py-4 transition-colors hover:border-brand"
+      className="flex flex-col gap-3 min-w-0 text-left bg-surface border border-gray-200 rounded-sm px-4 py-4 transition-colors hover:border-brand anim-aparece"
     >
       <span className="flex items-center gap-2 text-[13.5px] font-semibold text-gray-900">
         <Icono size={16} className="text-brand shrink-0" />

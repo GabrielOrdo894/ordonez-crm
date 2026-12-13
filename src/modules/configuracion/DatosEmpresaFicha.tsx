@@ -21,6 +21,7 @@ import {
   type IdBloque,
   type Pais,
 } from './datosEmpresa';
+import '../../styles/animaciones-contabilidad-ajustes-clientes.css';
 
 // «Datos de empresa» como ficha de identidad (propuesta 9, 2026-12-13): se lee primero y se edita por bloque
 // (Editar → Guardar/Cancelar). Los campos son los mismos de siempre en empresa_config.datos.es / .fr.
@@ -207,7 +208,7 @@ export function DatosEmpresaFicha({ es, fr, logoUrl }: Props) {
           </h3>
           <span className="ml-auto flex items-center gap-2">
             {guardadoReciente === b ? (
-              <span className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium bg-brand-light text-brand">
+              <span className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium bg-brand-light text-brand anim-aparece">
                 <Check size={12} /> Guardado
               </span>
             ) : (
@@ -229,14 +230,16 @@ export function DatosEmpresaFicha({ es, fr, logoUrl }: Props) {
           <FileText size={13} className="text-gray-400 shrink-0" /> Sale en: {B.saleEn}
         </p>
         {esPais ? (
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-5 gap-y-3.5">{campos.map(renderDato)}</div>
+          <div className={`grid grid-cols-1 sm:grid-cols-2 gap-x-5 gap-y-3.5 ${enEdicion ? 'anim-editando' : ''}`}>{campos.map(renderDato)}</div>
         ) : (
           (['fr', 'es'] as Pais[]).map((p, i) => (
             <div key={p} className={i > 0 ? 'border-t border-gray-100 mt-3.5 pt-3.5' : ''}>
               <p className="flex items-center gap-2 text-sm font-semibold text-gray-900 mb-2.5">
                 <TagPais pais={p} /> {PAIS[p].nombre} <span className="font-medium text-gray-500">· {PAIS[p].forma}</span>
               </p>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-5 gap-y-3.5">{campos.filter((c) => c.pais === p).map(renderDato)}</div>
+              <div className={`grid grid-cols-1 sm:grid-cols-2 gap-x-5 gap-y-3.5 ${enEdicion ? 'anim-editando' : ''}`}>
+                {campos.filter((c) => c.pais === p).map(renderDato)}
+              </div>
             </div>
           ))
         )}

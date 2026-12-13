@@ -1581,3 +1581,26 @@ Presupuestos y el FLIP de Facturas lo comprueban con `matchMedia`).
   izquierda escalonados (35 ms) solo al entrar, no al cambiar de semana o filtro (como en la maqueta).
 - Regla técnica: las entradas usan `animation-fill-mode: backwards` (o keyframes sin `to`) para no dejar un
   `transform` puesto, que rompería los menús `position: fixed` de dentro.
+
+## 2026-12-13 — Animaciones de las propuestas en Contabilidad, Ajustes y ficha de cliente
+
+Gabriel permite desde hoy las animaciones y pidió recuperar las de las propuestas elegidas, que se dejaron fuera al
+implementar los rediseños. Copiadas de los artefactos (Contabilidad p9, Ajustes p9, ficha de cliente p8) con sus
+mismas duraciones y curvas (160/320/600 ms, `cubic-bezier(.2,.7,.2,1)` y muelle `cubic-bezier(.34,1.4,.64,1)`).
+Keyframes y clases `anim-*` en `src/styles/animaciones-contabilidad-ajustes-clientes.css`, importado desde cada
+componente (no en `globals.css` ni en `tailwind.config.js`). Con «reducir movimiento» del sistema se quitan todas.
+
+- Contabilidad: la pestaña activa sube con rebote (`anim-pestana`); el contenido entra subiendo 8 px al cambiar de
+  pestaña y al abrir una liquidación en Comisiones (`anim-panel`); las barras de la cascada de Resultado crecen una
+  tras otra (70 ms de desfase; los gastos bajan desde arriba); en la mesa de conciliación, al pulsar «Conciliar»
+  el movimiento y su documento se juntan 40 px hacia el centro y se desvanecen (si falla, vuelven). Las cabeceras
+  de la propuesta 9 no tienen animación propia: entran con el panel.
+- Ajustes: el punto de estado de las conexiones que funcionan late (2,4 s); el gasto de IA cuenta de 0 a la cifra
+  en 600 ms y su barra se rellena; las tarjetas del Centro de control aparecen subiendo; la sección entra
+  deslizándose al cambiar (se reinicia la clase, sin remontar formularios); el ajuste resaltado hace un pequeño
+  zoom; los datos de un bloque de empresa suben al pasar a edición y la pastilla «Guardado» aparece; las tarjetas
+  de plantilla se levantan 2 px al pasar el ratón.
+- Ficha de cliente: al cambiar de obra el contenido sale 14 px a la derecha y vuelve (200 ms + 320 ms); los botones
+  de obra cambian de color con transición y las tarjetas de documento se levantan 1 px.
+
+Sin cambios de lógica, cálculos ni datos: la conciliación se lanza en el mismo momento que antes.

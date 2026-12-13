@@ -30,6 +30,7 @@ import { useAuth } from '../../hooks/useAuth';
 import { formatearPrecio, formatearPrecioEntero } from '../finanzas/lineas';
 import { CabeceraContable } from './CabeceraContable';
 import { useAsientosContables } from './useAsientosContables';
+import '../../styles/animaciones-contabilidad-ajustes-clientes.css';
 import {
   SELECT_MOVIMIENTO_CON_ENLACES,
   aplicarRegla,
@@ -133,6 +134,8 @@ export default function BancoPage() {
     patron: string | null;
   } | null>(null);
   const [verReglas, setVerReglas] = useState(false);
+  // Parejas (movimiento + documento) que se están juntando al conciliar: solo animación.
+  const [uniendo, setUniendo] = useState<Set<string>>(() => new Set());
   const { seleccion, toggleFila, toggleTodas, limpiar } = useSeleccionMultiple();
 
   const invalidar = () => {
@@ -213,11 +216,19 @@ export default function BancoPage() {
   const aceptarMutation = useMutation({
     mutationFn: async ({ m, s }: { m: MovimientoConEnlaces; s: Sugerencia }) =>
       aceptarSugerencia(m, s),
+    onMutate: ({ m }) => setUniendo((u) => new Set(u).add(m.id)),
     onSuccess: () => {
       invalidar();
       toast.success('Movimiento conciliado');
     },
-    onError: (error: Error) => toast.error(error.message),
+    onError: (error: Error, { m }) => {
+      setUniendo((u) => {
+        const n = new Set(u);
+        n.delete(m.id);
+        return n;
+      });
+      toast.error(error.message);
+    },
   });
 
   // Acciones en bloque sobre los pendientes seleccionados. Cada movimiento va por separado: un fallo
@@ -552,6 +563,7 @@ export default function BancoPage() {
       {pendientes.map((m) => {
         const s = sugerencias.get(m.id)?.[0];
         const activo = seleccionado === m.id;
+        const juntandose = uniendo.has(m.id);
         return (
           <div
             key={m.id}
@@ -559,9 +571,9 @@ export default function BancoPage() {
           >
             <div
               onClick={() => setSeleccionado(activo ? null : m.id)}
-              className={`bg-surface border rounded-sm px-3.5 py-3 min-h-[86px] cursor-pointer grid grid-cols-[auto_minmax(0,1fr)_auto] gap-x-2.5 gap-y-0.5 items-start transition-colors ${
+              className={`bg-surface border rounded-sm px-3.5 py-3 min-h-[86px] cursor-pointer grid grid-cols-[auto_minmax(0,1fr)_auto] gap-x-2.5 gap-y-0.5 items-start anim-pareja ${
                 activo ? 'border-brand ring-[3px] ring-brand-light' : 'border-gray-200 hover:border-gray-300'
-              }`}
+              } ${juntandose ? 'anim-pareja-izq' : ''}`}
             >
               <input
                 type="checkbox"
@@ -617,9 +629,9 @@ export default function BancoPage() {
             </div>
 
             <div
-              className={`bg-surface border rounded-sm px-3.5 py-3 min-h-[86px] flex flex-col gap-1.5 transition-opacity ${
+              className={`bg-surface border rounded-sm px-3.5 py-3 min-h-[86px] flex flex-col gap-1.5 anim-pareja ${
                 activo ? 'border-brand ring-[3px] ring-brand-light opacity-100' : 'border-gray-200 md:opacity-70 group-hover:opacity-100'
-              }`}
+              } ${juntandose ? 'anim-pareja-der' : ''}`}
             >
               {s ? (
                 <>

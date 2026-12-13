@@ -8,6 +8,7 @@ import { porcentajeIva } from '../finanzas/iva';
 import { formatearPrecio, formatearPrecioEntero } from '../finanzas/lineas';
 import { useToast } from '../../hooks/useToast';
 import { CabeceraContable } from './CabeceraContable';
+import '../../styles/animaciones-contabilidad-ajustes-clientes.css';
 
 // Mismo superconjunto de columnas que LibroIngresosPage.tsx — comparten esta queryKey y Tanstack
 // Query cachea por key, no por select (ver LibroMayorPage.tsx para el mismo patrón de bug).
@@ -293,8 +294,9 @@ export default function ResultadoPage() {
                 <div key={`${b.etiqueta}-${i}`}>
                   <div className="relative h-[220px]">
                     <span
-                      className={`absolute inset-x-[8%] ${color} ${b.tipo === 'gasto' ? 'rounded-b-md rounded-t-sm' : 'rounded-t-md rounded-b-sm'}`}
+                      className={`absolute inset-x-[8%] anim-barra-y ${color} ${b.tipo === 'gasto' ? 'anim-desde-arriba rounded-b-md rounded-t-sm' : 'rounded-t-md rounded-b-sm'}`}
                       style={{
+                        animationDelay: `${i * 70}ms`,
                         bottom: `${((abajo - cascada.minimo) / cascada.rango) * 100}%`,
                         height: `${Math.max((alto / cascada.rango) * 100, 0.6)}%`,
                       }}

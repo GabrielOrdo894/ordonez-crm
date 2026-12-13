@@ -12,6 +12,7 @@ import { ENTIDAD_EJEMPLO, LINEAS_EJEMPLO, TOTAL_SIN_IVA_EJEMPLO, TOTAL_CON_IVA_E
 import { notificarCambioConfig } from '../../lib/notificaciones';
 import { registrarCambiosConfig } from '../../lib/registroCambiosConfig';
 import { guardarConfigDatos } from '../../lib/empresaConfig';
+import '../../styles/animaciones-contabilidad-ajustes-clientes.css';
 
 type PlantillasSectionProps = {
   config: { datos?: { plantilla_documento?: unknown } } | null | undefined;
@@ -68,7 +69,7 @@ export function PlantillasSection({ config }: PlantillasSectionProps) {
           <button
             key={p.value}
             onClick={() => setPrevisualizando(p.value)}
-            className={`text-left border rounded-sm p-3.5 hover:border-brand transition-colors ${
+            className={`text-left border rounded-sm p-3.5 hover:border-brand anim-elevar ${
               configActual.estructura === p.value ? 'border-brand bg-brand-light' : 'border-gray-200 bg-surface'
             }`}
           >
