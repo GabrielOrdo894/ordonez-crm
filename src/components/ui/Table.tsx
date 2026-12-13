@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { ChevronUp, ChevronDown, ChevronsUpDown } from 'lucide-react';
 
-type Column<T> = {
+export type Column<T> = {
   key: string;
   label: string;
   render?: (row: T) => React.ReactNode;

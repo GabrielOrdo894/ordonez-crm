@@ -1,7 +1,23 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { Search, Check, Send, RotateCcw, Download, Archive } from 'lucide-react';
+import {
+  Search,
+  Check,
+  Send,
+  RotateCcw,
+  Download,
+  Archive,
+  Pencil,
+  MailPlus,
+  Euro,
+  Receipt,
+  FileSignature,
+  Plus,
+  Columns2,
+  Rows3,
+  X,
+} from 'lucide-react';
 import JSZip from 'jszip';
 import { supabase } from '../../../lib/supabase';
 import { notaSistema } from '../../../lib/notaSistema';
@@ -23,12 +39,11 @@ import { useAuth } from '../../../hooks/useAuth';
 import { useToast } from '../../../hooks/useToast';
 import { useConfirmar } from '../../../hooks/useConfirm';
 import { useSeleccionMultiple } from '../../../hooks/useSeleccionMultiple';
-import { Table } from '../../../components/ui/Table';
+import { Table, type Column } from '../../../components/ui/Table';
 import { Badge } from '../../../components/ui/Badge';
 import { Select } from '../../../components/ui/Select';
 import { Input } from '../../../components/ui/Input';
 import { Button } from '../../../components/ui/Button';
-import { KpiRow } from '../../../components/ui/Kpi';
 import { BulkActionsBar } from '../../../components/ui/BulkActionsBar';
 import { AccionesFila, type AccionRapida } from '../../../components/ui/AccionesFila';
 import type { AccionMenu } from '../../../components/ui/DropdownMenu';
@@ -39,6 +54,25 @@ import {
   calcularTotalesRango,
   porcentajeIva,
 } from './types';
+import {
+  ETIQUETA_SUBFILTRO,
+  calcularKpis,
+  cobradoPorPresupuesto,
+  cumpleSubfiltro,
+  diasValidez,
+  esNormal,
+  faseCobro,
+  paisCodigo,
+  totalConIva as totalPresupuesto,
+  totalSinIva as totalPresupuestoSinIva,
+  type ContextoKpis,
+  type PagoConFactura,
+  type PaisCodigo,
+  type Subfiltro,
+} from './listaKpis';
+import { KpisPresupuestos } from './KpisPresupuestos';
+import { VistasGuardadas, type FiltrosLista } from './VistasGuardadas';
+import { RelanzarModal } from './RelanzarModal';
 import { formatearPrecio, formatearRangoPrecio } from '../lineas';
 import type { Linea } from '../lineas';
 import type { Presupuesto } from './types';
@@ -47,11 +81,7 @@ import { CrearAcompteModal } from './CrearAcompteModal';
 import { IniciarPresupuestoPage } from './IniciarPresupuestoPage';
 import type { InicioPresupuesto } from './IniciarPresupuestoPage';
 import { FacturaForm } from '../facturas/FacturaForm';
-import {
-  estadoCobroPresupuesto,
-  SELECT_FACTURAS_COBRO,
-  type FacturaParaCobro,
-} from './estadoCobro';
+import { SELECT_FACTURAS_COBRO, type FacturaParaCobro } from './estadoCobro';
 import {
   descargarDocumentoFirmado,
   cancelarFirmasPendientes,
@@ -78,15 +108,64 @@ const VARIANTE_ESTADO: Record<
   Rechazado: 'cancelada',
 };
 
-function totalPresupuestoSinIva(p: Presupuesto) {
-  return p.lineas.reduce((s, l) => s + (l.es_incluido ? 0 : l.total_sin_iva), 0);
+const NOMBRE_PAIS: Record<PaisCodigo, string> = { FR: 'Francia', ES: 'España' };
+const ESTADOS_SEGMENTO = ['Todos', ...ESTADOS_PRESUPUESTO];
+const ETIQUETA_ESTADO: Record<string, string> = {
+  Todos: 'Todos',
+  Borrador: 'Borradores',
+  Pendiente: 'Pendientes',
+  Aceptado: 'Aceptados',
+  Rechazado: 'Rechazados',
+};
+
+function EtiquetaPais({ c, onClick }: { c: PaisCodigo; onClick?: () => void }) {
+  const clase = `inline-grid place-items-center min-w-[26px] h-[18px] px-1.5 rounded-[5px] text-[10px] font-semibold tracking-wide ${
+    c === 'FR' ? 'bg-[#e8eef8] text-[#1e3a6e]' : 'bg-[#f8ece4] text-[#8a3b12]'
+  }`;
+  if (!onClick) return <span className={clase}>{c}</span>;
+  return (
+    <button
+      type="button"
+      title={`Ver solo ${NOMBRE_PAIS[c]}`}
+      onClick={(e) => {
+        e.stopPropagation();
+        onClick();
+      }}
+      className={`${clase} hover:ring-1 hover:ring-current`}
+    >
+      {c}
+    </button>
+  );
 }
 
-// Orientativo nunca lleva IVA (por normativa se determina en el presupuesto definitivo tras la
-// visita técnica) — para esos usa siempre la base sin IVA, nunca el importe "con IVA" guardado.
-function totalPresupuesto(p: Presupuesto) {
-  if ((p.tipo ?? 'normal') === 'orientativo') return totalPresupuestoSinIva(p);
-  return p.lineas.reduce((s, l) => s + (l.es_incluido ? 0 : l.total_con_iva), 0);
+function Segmentos<T extends string>({
+  opciones,
+  valor,
+  onChange,
+  etiqueta,
+}: {
+  opciones: { value: T; label: React.ReactNode }[];
+  valor: T;
+  onChange: (v: T) => void;
+  etiqueta: string;
+}) {
+  return (
+    <div role="group" aria-label={etiqueta} className="inline-flex border border-gray-200 rounded-sm overflow-hidden bg-surface">
+      {opciones.map((o, i) => (
+        <button
+          key={o.value}
+          type="button"
+          aria-pressed={valor === o.value}
+          onClick={() => onChange(o.value)}
+          className={`flex items-center gap-1.5 px-2.5 py-1.5 text-sm ${i > 0 ? 'border-l border-gray-200' : ''} ${
+            valor === o.value ? 'bg-brand-light text-brand font-medium' : 'text-gray-600 hover:bg-gray-50'
+          }`}
+        >
+          {o.label}
+        </button>
+      ))}
+    </div>
+  );
 }
 
 type FacturarDesde = { presupuesto: Presupuesto; lineaAcompte?: Linea; fechaAcompte?: string };
@@ -103,6 +182,11 @@ export default function PresupuestosPage() {
   const [filtroTipo, setFiltroTipo] = useState('Todos');
   const [desde, setDesde] = useState('');
   const [hasta, setHasta] = useState('');
+  // Diseño «Dos países» (2026-12-12): vista por país o juntos, un solo país, y filtro de fase desde los KPIs.
+  const [modo, setModo] = useState<'pais' | 'juntos'>('pais');
+  const [solo, setSolo] = useState<PaisCodigo | null>(null);
+  const [subfiltro, setSubfiltro] = useState<Subfiltro | null>(null);
+  const [relanzando, setRelanzando] = useState<Presupuesto | null>(null);
   const [presupuestoSeleccionado, setPresupuestoSeleccionado] = useState<Presupuesto | null>(null);
   const [creandoNuevo, setCreandoNuevo] = useState(false);
   const [inicioPresupuesto, setInicioPresupuesto] = useState<InicioPresupuesto | null>(null);
@@ -184,6 +268,23 @@ export default function PresupuestosPage() {
         .not('presupuesto_id', 'is', null);
       if (error) throw error;
       return data as FacturaParaCobro[];
+    },
+  });
+
+  // Lo cobrado de cada presupuesto para los KPIs de fase: pagos no anulados de sus facturas (nunca la fecha de la
+  // factura). queryKey propia: el select no coincide con el de ninguna otra pantalla.
+  const { data: pagosCobro } = useQuery({
+    queryKey: ['pagos_factura', 'por-presupuesto'],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('pagos_factura')
+        .select('monto, facturas!inner(presupuesto_id, tipo, eliminado_en)')
+        .is('anulado_en', null)
+        .is('facturas.eliminado_en', null)
+        .not('facturas.presupuesto_id', 'is', null);
+      if (error) throw error;
+      // PostgREST devuelve un único objeto en el embed (FK many-to-one), TS lo infiere como array.
+      return data as unknown as PagoConFactura[];
     },
   });
 
@@ -341,25 +442,85 @@ export default function PresupuestosPage() {
     onError: (error) => toast.error(error.message),
   });
 
-  const filtrados = useMemo(() => {
+  // Filtro común (tipo, fechas, búsqueda) sin estado ni país: de aquí salen la franja global, cada país y los
+  // contadores de los segmentos de estado.
+  const filtrosBase = useMemo(() => {
     if (!presupuestos) return [];
-    const q = busqueda.trim().toLowerCase();
+    const q = normalizarNombre(busqueda.trim().toLowerCase());
     return presupuestos.filter((p) => {
-      if (filtroEstado !== 'Todos' && p.estado !== filtroEstado) return false;
       if (filtroTipo !== 'Todos' && (p.tipo ?? 'normal') !== filtroTipo) return false;
       if (desde && (!p.fecha_emision || p.fecha_emision < desde)) return false;
       if (hasta && (!p.fecha_emision || p.fecha_emision > hasta)) return false;
       // También por dirección de la obra y sin distinguir acentos («colon» encuentra «Colón»), petición de Gabriel 2026-11-02.
       if (
         q &&
-        !normalizarNombre(
-          `${p.numero ?? ''} ${p.cliente_nombre ?? ''} ${p.cliente_dir ?? ''}`,
-        ).includes(normalizarNombre(q))
+        !normalizarNombre(`${p.numero ?? ''} ${p.cliente_nombre ?? ''} ${p.cliente_dir ?? ''}`).includes(q)
       )
         return false;
       return true;
     });
-  }, [presupuestos, busqueda, filtroEstado, filtroTipo, desde, hasta]);
+  }, [presupuestos, busqueda, filtroTipo, desde, hasta]);
+
+  const ctxKpis: ContextoKpis = useMemo(
+    () => ({
+      hoy: hoyLocalIso(),
+      cobrado: cobradoPorPresupuesto(pagosCobro ?? []),
+      facturas: facturasCobro ?? [],
+      convertidos: new Set(
+        (presupuestos ?? []).map((p) => p.presupuesto_origen_id).filter((id): id is string => !!id),
+      ),
+    }),
+    [pagosCobro, facturasCobro, presupuestos],
+  );
+
+  const basePais = (c: PaisCodigo | null) => (c ? filtrosBase.filter((p) => paisCodigo(p) === c) : filtrosBase);
+  const conEstado = (c: PaisCodigo | null) =>
+    basePais(c).filter((p) => filtroEstado === 'Todos' || p.estado === filtroEstado);
+  const visibles = (c: PaisCodigo | null) =>
+    conEstado(c).filter((p) => !subfiltro || cumpleSubfiltro(p, subfiltro, ctxKpis));
+  const kpisDe = (c: PaisCodigo | null) => calcularKpis(conEstado(c), basePais(c), filtroEstado, c, ctxKpis);
+
+  // Lo que se ve ahora mismo (para el contador y el ZIP).
+  const filtrados = modo === 'pais' && solo ? visibles(solo) : visibles(null);
+
+  const cambiarEstado = (e: string) => {
+    setFiltroEstado(e);
+    setSubfiltro(null);
+  };
+  const cambiarTipo = (t: string) => {
+    setFiltroTipo(t);
+    setSubfiltro(null);
+  };
+  const verSolo = (c: PaisCodigo | null) => {
+    setSolo(c);
+    if (c) setModo('pais');
+  };
+  const elegirSubfiltro = (s: Subfiltro) => {
+    setSubfiltro((actual) => (actual === s ? null : s));
+    // «Orientativos por convertir» se ve en Aceptados (ahí están los orientativos aceptados).
+    if (s === 'porConvertir' && filtroEstado !== 'Aceptado') setFiltroEstado('Aceptado');
+  };
+
+  const filtrosActuales: FiltrosLista = {
+    modo: modo === 'pais' ? 'pais' : 'juntos',
+    solo,
+    estado: filtroEstado,
+    tipo: filtroTipo,
+    subfiltro,
+    busqueda,
+    desde,
+    hasta,
+  };
+  const aplicarVista = (f: Partial<FiltrosLista>) => {
+    setModo(f.modo === 'juntos' ? 'juntos' : 'pais');
+    setSolo(f.solo ?? null);
+    setFiltroEstado(f.estado ?? 'Todos');
+    setFiltroTipo(f.tipo ?? 'Todos');
+    setSubfiltro(f.subfiltro ?? null);
+    setBusqueda(f.busqueda ?? '');
+    setDesde(f.desde ?? '');
+    setHasta(f.hasta ?? '');
+  };
 
   const paraZip = useMemo(() => {
     if (!presupuestos) return [];
@@ -372,51 +533,6 @@ export default function PresupuestosPage() {
       return true;
     });
   }, [presupuestos, zipEstado, zipTipo, zipPais, zipDesde, zipHasta]);
-
-  const kpis = useMemo(() => {
-    const todos = presupuestos ?? [];
-    // Solo los normales cuentan como "Aceptados" aquí — un orientativo aceptado no es un ingreso
-    // real todavía (es solo la vía sin visita previa, se convierte en presupuesto normal más
-    // adelante), así que contarlo aquí inflaba el KPI de ingresos (hallazgo real de Gabriel,
-    // 2026-09-16). El desglose "Normales / orientativos" de abajo sigue mostrando el total de
-    // orientativos por separado.
-    const aceptados = todos.filter(
-      (p) => p.estado === 'Aceptado' && (p.tipo ?? 'normal') === 'normal',
-    );
-    const enEspera = todos.filter((p) => p.estado === 'Pendiente');
-    const normales = todos.filter((p) => (p.tipo ?? 'normal') === 'normal');
-    const orientativos = todos.filter((p) => p.tipo === 'orientativo');
-    const normalesFrancia = normales.filter((p) => p.pais === 'Francia').length;
-    const normalesEspana = normales.filter((p) => p.pais === 'España').length;
-    const sinIva = (lista: Presupuesto[]) =>
-      lista.reduce((s, p) => s + totalPresupuestoSinIva(p), 0);
-    const conIva = (lista: Presupuesto[]) => lista.reduce((s, p) => s + totalPresupuesto(p), 0);
-    return [
-      { label: 'Presupuestos normales Francia', valor: normalesFrancia, acento: true },
-      { label: 'Presupuestos normales España', valor: normalesEspana },
-      {
-        label: 'Aceptados / en espera',
-        valor: `${aceptados.length} aceptados`,
-        valorSecundario: `${enEspera.length} en espera`,
-      },
-      {
-        label: 'Normales / orientativos',
-        valor: `${normales.length} normales`,
-        valorSecundario: `${orientativos.length} orientativos`,
-      },
-      {
-        label: `Aceptados (${aceptados.length})`,
-        valor: `${formatearPrecio(sinIva(aceptados))} sin IVA`,
-        valorSecundario: `${formatearPrecio(conIva(aceptados))} con IVA`,
-        acento: true,
-      },
-      {
-        label: `En espera (${enEspera.length})`,
-        valor: `${formatearPrecio(sinIva(enEspera))} sin IVA`,
-        valorSecundario: `${formatearPrecio(conIva(enEspera))} con IVA`,
-      },
-    ];
-  }, [presupuestos]);
 
   const handleEliminar = async (p: Presupuesto) => {
     // Desde 2026-12-10 el enlace de firma pendiente se cancela en Documenso al mover el presupuesto
@@ -462,7 +578,7 @@ export default function PresupuestosPage() {
     setZipTipo(filtroTipo);
     setZipDesde(desde);
     setZipHasta(hasta);
-    setZipPais('Todos');
+    setZipPais(modo === 'pais' && solo ? NOMBRE_PAIS[solo] : 'Todos');
     setZipAbierto(true);
   };
 
@@ -495,47 +611,119 @@ export default function PresupuestosPage() {
     }
   };
 
+  const copiarEnlaceFirma = async (p: Presupuesto) => {
+    if (!p.documenso_signing_url) return;
+    try {
+      await navigator.clipboard.writeText(p.documenso_signing_url);
+      toast.success('Enlace de firma copiado');
+    } catch (err) {
+      toast.error(mensajeError(err, 'No se pudo copiar el enlace'));
+    }
+  };
+
+  // Dos acciones rápidas según el estado y la fase de cobro (diseño «Dos países», 2026-12-12).
   const rapidasPresupuesto = (p: Presupuesto): AccionRapida[] => {
     const cambiar = (estado: string) => () => cambiarEstadoMutation.mutate({ p, estado });
-    const transicion: AccionRapida =
-      p.estado === 'Pendiente'
-        ? {
-            icon: Check,
-            label: 'Marcar como aceptado',
-            tono: 'brand',
-            onClick: cambiar('Aceptado'),
-          }
-        : p.estado === 'Borrador'
-          ? {
-              icon: Send,
-              label: 'Marcar como pendiente',
-              tono: 'neutro',
-              onClick: cambiar('Pendiente'),
-            }
-          : {
-              icon: RotateCcw,
-              label: 'Volver a borrador',
-              tono: 'neutro',
-              onClick: cambiar('Borrador'),
-            };
-    if (p.firmado && transicion.label === 'Volver a borrador') {
+    const pdf: AccionRapida = { icon: Download, label: 'Descargar PDF', onClick: () => handleDescargarPdf(p) };
+    const pdfFirmado: AccionRapida = {
+      icon: FileSignature,
+      label: 'Descargar PDF firmado',
+      onClick: () => handleDescargarFirmado(p, 'firmado'),
+    };
+    if (p.estado === 'Borrador')
       return [
-        {
-          icon: Download,
-          label: 'Descargar PDF',
-          tono: 'neutro',
-          onClick: () => handleDescargarPdf(p),
-        },
+        { icon: Pencil, label: 'Editar / Firmar', onClick: () => setPresupuestoSeleccionado(p) },
+        { icon: Send, label: 'Marcar como pendiente', onClick: cambiar('Pendiente') },
       ];
-    }
+    if (p.estado === 'Pendiente')
+      return [
+        { icon: MailPlus, label: 'Relanzar (prepara el mensaje, no envía nada)', onClick: () => setRelanzando(p) },
+        { icon: Check, label: 'Marcar como aceptado', onClick: cambiar('Aceptado') },
+      ];
+    if (p.estado === 'Rechazado')
+      return p.firmado ? [pdf] : [{ icon: RotateCcw, label: 'Volver a borrador', onClick: cambiar('Borrador') }, pdf];
+    if (!esNormal(p))
+      return [{ icon: Plus, label: 'Crear presupuesto normal vinculado', onClick: () => setCreandoDesdeOrientativo(p) }, pdf];
+    const fase = faseCobro(p, ctxKpis);
+    if (fase === 'sin') return [{ icon: Euro, label: 'Crear anticipo (acompte)', onClick: () => setCreandoAcompte(p) }, pdf];
+    if (fase === 'primer')
+      return [
+        { icon: Receipt, label: 'Crear factura completa', onClick: () => setFacturandoDesde({ presupuesto: p }) },
+        p.firmado ? pdfFirmado : pdf,
+      ];
+    return p.firmado ? [pdfFirmado, pdf] : [pdf];
+  };
+
+  // Los orientativos solo sirven para dar una idea al cliente y llevarlo a un presupuesto real — nunca se firman
+  // ni se facturan, solo cambian de estado (Aceptado/Rechazado/Pendiente).
+  const menuPresupuesto = (p: Presupuesto): AccionMenu[] => {
+    const esAceptado = p.estado === 'Aceptado';
+    const esOrientativo = p.tipo === 'orientativo';
     return [
-      transicion,
+      { label: 'Editar / Firmar', onClick: () => setPresupuestoSeleccionado(p) },
+      { label: 'Descargar PDF', onClick: () => handleDescargarPdf(p) },
       {
-        icon: Download,
-        label: 'Descargar PDF',
-        tono: 'neutro',
-        onClick: () => handleDescargarPdf(p),
+        label: 'Descargar PDF firmado',
+        onClick: () => handleDescargarFirmado(p, 'firmado'),
+        oculto: !p.firmado,
       },
+      {
+        label: 'Descargar certificado de firma',
+        onClick: () => handleDescargarFirmado(p, 'certificado'),
+        oculto: !p.firmado || !p.documenso_envelope_id,
+      },
+      {
+        label: 'Descargar PDF traducido (uso interno)',
+        onClick: () => handleDescargarPdfTraducido(p),
+        oculto: !p.traduccion,
+      },
+      {
+        label: 'Copiar enlace de firma',
+        onClick: () => copiarEnlaceFirma(p),
+        oculto: !p.documenso_signing_url || p.firmado,
+      },
+      {
+        label: 'Relanzar (preparar mensaje)',
+        onClick: () => setRelanzando(p),
+        oculto: p.estado !== 'Pendiente',
+      },
+      {
+        label: 'Marcar como aceptado',
+        onClick: () => cambiarEstadoMutation.mutate({ p, estado: 'Aceptado' }),
+        oculto: p.estado === 'Aceptado',
+      },
+      {
+        label: 'Marcar como pendiente',
+        onClick: () => cambiarEstadoMutation.mutate({ p, estado: 'Pendiente' }),
+        oculto: p.estado === 'Pendiente',
+      },
+      {
+        label: 'Volver a borrador',
+        onClick: () => cambiarEstadoMutation.mutate({ p, estado: 'Borrador' }),
+        oculto: p.estado === 'Borrador' || p.firmado,
+      },
+      {
+        label: 'Marcar como rechazado',
+        onClick: () => cambiarEstadoMutation.mutate({ p, estado: 'Rechazado' }),
+        oculto: p.estado === 'Rechazado',
+        destructivo: true,
+      },
+      {
+        label: 'Crear presupuesto normal vinculado',
+        onClick: () => setCreandoDesdeOrientativo(p),
+        oculto: !esOrientativo || !esAceptado,
+      },
+      {
+        label: 'Crear factura completa',
+        onClick: () => setFacturandoDesde({ presupuesto: p }),
+        oculto: !esAceptado || esOrientativo,
+      },
+      {
+        label: 'Crear anticipo (acompte)',
+        onClick: () => setCreandoAcompte(p),
+        oculto: !esAceptado || esOrientativo,
+      },
+      { label: 'Eliminar', onClick: () => handleEliminar(p), destructivo: true },
     ];
   };
 
@@ -605,9 +793,225 @@ export default function PresupuestosPage() {
     );
   }
 
+  const badgeEstado = (p: Presupuesto) => {
+    const fase = faseCobro(p, ctxKpis);
+    if (fase === 'pagado') return <Badge variant="pagado">Pagado</Badge>;
+    if (fase === 'primer') return <Badge variant="confirmada">Primer pago recibido</Badge>;
+    return (
+      <Badge
+        variant={
+          p.estado === 'Aceptado' && p.tipo === 'orientativo'
+            ? 'aceptado-orientativo'
+            : (VARIANTE_ESTADO[p.estado] ?? 'default')
+        }
+      >
+        {p.estado}
+      </Badge>
+    );
+  };
+
+  const importeBase = (p: Presupuesto) => {
+    if (esNormal(p)) return formatearPrecio(totalPresupuestoSinIva(p));
+    const rango = calcularTotalesRango(p.lineas, porcentajeIva(p.tipo_iva));
+    return formatearRangoPrecio(rango.totalSinIvaMin, rango.totalSinIvaMax);
+  };
+  const importeTotal = (p: Presupuesto) => {
+    if (esNormal(p)) return formatearPrecio(totalPresupuesto(p));
+    // Orientativo nunca lleva IVA — mismo importe que la base, nunca se le suma nada.
+    const rango = calcularTotalesRango(p.lineas, 0);
+    return formatearRangoPrecio(rango.totalSinIvaMin, rango.totalSinIvaMax);
+  };
+  const caducidad = (p: Presupuesto) => {
+    if (p.estado !== 'Pendiente') return null;
+    const d = diasValidez(p, ctxKpis.hoy);
+    if (d === null) return null;
+    return (
+      <span className={`text-xs tabular-nums ${d < 0 ? 'text-red-600' : d <= 7 ? 'text-amber-700' : 'text-gray-400'}`}>
+        {d < 0 ? 'caducado' : d === 0 ? 'caduca hoy' : `${d} d`}
+      </span>
+    );
+  };
+
+  const colPresupuesto = (conPais: boolean): Column<Presupuesto> => ({
+    key: 'numero',
+    label: 'Presupuesto',
+    sortValue: (p: Presupuesto) => numeroOrdenable(p.numero),
+    render: (p: Presupuesto) => (
+      <div className="min-w-0 flex items-start gap-2">
+        {conPais && <EtiquetaPais c={paisCodigo(p)} onClick={() => verSolo(paisCodigo(p))} />}
+        <div className="min-w-0">
+          <p className="font-semibold text-gray-900 truncate">
+            {p.numero ?? '—'}
+            {p.titulo && <span className="font-normal text-gray-500"> · {p.titulo}</span>}
+          </p>
+          <p className="text-xs text-gray-500 truncate">{p.cliente_nombre}</p>
+          <p className="text-xs text-gray-400">
+            {fechaCorta(p.fecha_emision)} → {fechaCorta(p.fecha_validez)}
+          </p>
+        </div>
+      </div>
+    ),
+  });
+  const colAcciones: Column<Presupuesto> = {
+    key: 'acciones',
+    label: '',
+    sortable: false,
+    render: (p: Presupuesto) => (
+      <AccionesFila siempreVisible rapidas={rapidasPresupuesto(p)} menu={menuPresupuesto(p)} />
+    ),
+  };
+
+  // Columnas compactas de cada país (la mitad de ancho).
+  const columnasPais: Column<Presupuesto>[] = [
+    colPresupuesto(true),
+    {
+      key: 'total',
+      label: 'Importe',
+      sortValue: (p: Presupuesto) => totalPresupuesto(p),
+      render: (p: Presupuesto) => (
+        <div className="text-right whitespace-nowrap">
+          <p className="font-semibold tabular-nums">{importeTotal(p)}</p>
+          <p className="text-xs text-gray-400 tabular-nums">{esNormal(p) ? `${importeBase(p)} base` : 'rango sin IVA'}</p>
+        </div>
+      ),
+    },
+    {
+      key: 'estado',
+      label: 'Estado',
+      sortValue: (p: Presupuesto) => p.estado,
+      render: (p: Presupuesto) => (
+        <div className="flex flex-col items-start gap-1">
+          {badgeEstado(p)}
+          {p.tipo === 'orientativo' && <Badge variant="pendiente">Orientativo</Badge>}
+          {caducidad(p)}
+        </div>
+      ),
+    },
+    colAcciones,
+  ];
+
+  // Columnas de «Juntos» (las de antes más el país).
+  const columnasJuntos: Column<Presupuesto>[] = [
+    colPresupuesto(true),
+    {
+      key: 'tipo',
+      label: 'Tipo',
+      render: (p: Presupuesto) =>
+        p.tipo === 'orientativo' ? <Badge variant="pendiente">Orientativo</Badge> : <span className="text-gray-400">Normal</span>,
+    },
+    {
+      key: 'base',
+      label: 'Base (sin IVA)',
+      sortValue: (p: Presupuesto) => totalPresupuestoSinIva(p),
+      render: importeBase,
+    },
+    {
+      key: 'total',
+      label: 'Total (con IVA)',
+      sortValue: (p: Presupuesto) => totalPresupuesto(p),
+      render: importeTotal,
+    },
+    {
+      key: 'estado',
+      label: 'Estado',
+      sortValue: (p: Presupuesto) => p.estado,
+      render: (p: Presupuesto) => (
+        <div className="flex items-center gap-2">
+          {badgeEstado(p)}
+          {caducidad(p)}
+        </div>
+      ),
+    },
+    colAcciones,
+  ];
+
+  const tabla = (data: Presupuesto[], columnas: Column<Presupuesto>[]) => (
+    <div className="bg-surface border border-gray-200 rounded-sm overflow-hidden">
+      <Table
+        loading={isLoading}
+        data={data}
+        emptyMessage={subfiltro || filtroEstado !== 'Todos' ? 'Nada con este filtro' : 'No hay presupuestos'}
+        onRowClick={(p) => setViendoId(p.id)}
+        seleccion={seleccion}
+        onToggleFila={toggleFila}
+        onToggleTodas={toggleTodas}
+        columns={columnas}
+      />
+    </div>
+  );
+
+  const panelPais = (c: PaisCodigo) => (
+    <section
+      key={c}
+      className={`min-w-0 px-4 py-4 ${c === 'FR' ? 'bg-[#f6f7f9]' : 'bg-[#f9f6f3]'} border border-gray-200 rounded-sm`}
+    >
+      <div className="flex items-start gap-3 flex-wrap">
+        <button
+          type="button"
+          onClick={() => verSolo(c)}
+          title={`Ver solo ${NOMBRE_PAIS[c]}`}
+          className="group flex items-start gap-3 text-left"
+        >
+          <span
+            className={`text-[11px] font-semibold tracking-widest px-2 py-1 rounded-[6px] ${
+              c === 'FR' ? 'bg-[#e3e9f3] text-[#1e3a6e]' : 'bg-[#f3e5da] text-[#8a3b12]'
+            }`}
+          >
+            {c}
+          </span>
+          <h2 className="text-xl font-semibold text-gray-900 leading-tight group-hover:text-brand group-hover:underline underline-offset-4">
+            {NOMBRE_PAIS[c]}
+          </h2>
+        </button>
+        <div className="min-w-0">
+          {solo && (
+            <button
+              type="button"
+              onClick={() => verSolo(null)}
+              className="block text-sm font-medium text-brand hover:underline pb-0.5"
+            >
+              ← Ver los dos países
+            </button>
+          )}
+          <p className="text-xs text-gray-500">
+            {c === 'FR'
+              ? 'EURL · devis en francés · TVA 10 % rénovation · facturas F / AC / R'
+              : 'Presupuestos en español · IVA 21 % · facturas FE / ACE / RE'}
+          </p>
+        </div>
+      </div>
+      <div className="my-4">
+        <KpisPresupuestos
+          kpis={kpisDe(c)}
+          subfiltro={subfiltro}
+          onSubfiltro={elegirSubfiltro}
+          onEstado={cambiarEstado}
+        />
+      </div>
+      {tabla(visibles(c), columnasPais)}
+    </section>
+  );
+
+  const resumenFiltro = [
+    filtroEstado === 'Todos' ? 'todos los estados' : ETIQUETA_ESTADO[filtroEstado].toLowerCase(),
+    filtroTipo !== 'Todos' ? (filtroTipo === 'normal' ? 'normales' : 'orientativos') : '',
+    busqueda.trim() ? `«${busqueda.trim()}»` : '',
+  ]
+    .filter(Boolean)
+    .join(' · ');
+
   return (
     <div>
       <div className="flex items-center gap-2 mb-3 flex-wrap">
+        <Segmentos
+          etiqueta="Vista"
+          valor={modo}
+          onChange={setModo}
+          opciones={[
+            { value: 'pais', label: <><Columns2 size={14} /> Por país</> },
+            { value: 'juntos', label: <><Rows3 size={14} /> Juntos</> },
+          ]}
+        />
         <div className="relative flex-1 max-w-xs">
           <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400" />
           <input
@@ -618,6 +1022,7 @@ export default function PresupuestosPage() {
           />
         </div>
         <span className="text-sm text-gray-500 ml-auto mr-2">{filtrados.length} presupuestos</span>
+        <VistasGuardadas actuales={filtrosActuales} autor={nombreUsuarioActual} onAplicar={aplicarVista} />
         <Button variant="secondary" onClick={abrirZip} className="px-3 py-2 text-sm">
           <span className="flex items-center gap-1.5">
             <Archive size={14} />
@@ -630,19 +1035,31 @@ export default function PresupuestosPage() {
       </div>
 
       <div className="flex items-end gap-2 mb-4 flex-wrap">
-        <Select
-          label="Estado"
-          options={ESTADOS_FILTRO.map((e) => ({ value: e, label: e }))}
-          value={filtroEstado}
-          onChange={(e) => setFiltroEstado(e.target.value)}
-          className="w-48"
+        <Segmentos
+          etiqueta="Estado"
+          valor={filtroEstado}
+          onChange={cambiarEstado}
+          opciones={ESTADOS_SEGMENTO.map((e) => ({
+            value: e,
+            label: (
+              <>
+                {ETIQUETA_ESTADO[e]}
+                <span className="text-xs text-gray-400 tabular-nums">
+                  {e === 'Todos' ? filtrosBase.length : filtrosBase.filter((p) => p.estado === e).length}
+                </span>
+              </>
+            ),
+          }))}
         />
-        <Select
-          label="Tipo"
-          options={TIPOS_FILTRO}
-          value={filtroTipo}
-          onChange={(e) => setFiltroTipo(e.target.value)}
-          className="w-48"
+        <Segmentos
+          etiqueta="Tipo"
+          valor={filtroTipo}
+          onChange={cambiarTipo}
+          opciones={[
+            { value: 'Todos', label: 'Todos los tipos' },
+            { value: 'normal', label: 'Normal' },
+            { value: 'orientativo', label: 'Orientativo' },
+          ]}
         />
         <Input
           label="Emisión desde"
@@ -658,9 +1075,38 @@ export default function PresupuestosPage() {
           onChange={(e) => setHasta(e.target.value)}
           className="w-40"
         />
+        {subfiltro && (
+          <span className="inline-flex items-center gap-1.5 bg-brand-light text-brand border border-brand-hover rounded-full pl-2.5 pr-1 py-0.5 text-xs font-medium mb-1">
+            {ETIQUETA_SUBFILTRO[subfiltro]}
+            <button
+              type="button"
+              aria-label={`Quitar filtro ${ETIQUETA_SUBFILTRO[subfiltro]}`}
+              onClick={() => setSubfiltro(null)}
+              className="grid place-items-center w-4 h-4 rounded-full hover:bg-brand-hover"
+            >
+              <X size={11} />
+            </button>
+          </span>
+        )}
       </div>
 
-      <KpiRow items={kpis} />
+      {/* Franja Francia + España, siempre arriba (petición de Gabriel). */}
+      <section
+        aria-label="Francia y España juntos"
+        className="bg-surface border border-gray-200 rounded-sm px-4 py-3 mb-4 grid gap-4 lg:grid-cols-[150px_minmax(0,1fr)] items-center"
+      >
+        <div>
+          <p className="text-xs uppercase tracking-wide text-gray-900 font-medium">Francia + España</p>
+          <p className="text-xs text-gray-500 mt-0.5">{resumenFiltro}</p>
+        </div>
+        <KpisPresupuestos
+          kpis={kpisDe(null)}
+          subfiltro={subfiltro}
+          onSubfiltro={elegirSubfiltro}
+          onEstado={cambiarEstado}
+          fondo="bg-[#fafaf8]"
+        />
+      </section>
 
       <BulkActionsBar
         count={seleccion.size}
@@ -707,155 +1153,25 @@ export default function PresupuestosPage() {
         ]}
       />
 
-      <div className="bg-surface border border-gray-200 rounded-sm overflow-hidden">
-        <Table
-          loading={isLoading}
-          data={filtrados}
-          emptyMessage="No hay presupuestos"
-          onRowClick={(p) => setViendoId(p.id)}
-          seleccion={seleccion}
-          onToggleFila={toggleFila}
-          onToggleTodas={toggleTodas}
-          columns={[
-            {
-              key: 'numero',
-              label: 'Presupuesto',
-              sortValue: (p) => numeroOrdenable(p.numero),
-              render: (p) => (
-                <div className="min-w-0">
-                  <p className="font-semibold text-gray-900 truncate">
-                    {p.numero ?? '—'}
-                    {p.titulo && <span className="font-normal text-gray-500"> · {p.titulo}</span>}
-                  </p>
-                  <p className="text-xs text-gray-500 truncate">{p.cliente_nombre}</p>
-                  <p className="text-xs text-gray-400">
-                    {fechaCorta(p.fecha_emision)} → {fechaCorta(p.fecha_validez)}
-                  </p>
-                </div>
-              ),
-            },
-            {
-              key: 'tipo',
-              label: 'Tipo',
-              render: (p) =>
-                (p.tipo ?? 'normal') === 'orientativo' ? (
-                  <Badge variant="pendiente">Orientativo</Badge>
-                ) : (
-                  <span className="text-gray-400">Normal</span>
-                ),
-            },
-            {
-              key: 'base',
-              label: 'Base (sin IVA)',
-              sortValue: (p) => totalPresupuestoSinIva(p),
-              render: (p) => {
-                if ((p.tipo ?? 'normal') !== 'orientativo')
-                  return formatearPrecio(totalPresupuestoSinIva(p));
-                const rango = calcularTotalesRango(p.lineas, porcentajeIva(p.tipo_iva));
-                return formatearRangoPrecio(rango.totalSinIvaMin, rango.totalSinIvaMax);
-              },
-            },
-            {
-              key: 'total',
-              label: 'Total (con IVA)',
-              sortValue: (p) => totalPresupuesto(p),
-              render: (p) => {
-                if ((p.tipo ?? 'normal') !== 'orientativo')
-                  return formatearPrecio(totalPresupuesto(p));
-                // Orientativo nunca lleva IVA — mismo importe que "Base (sin IVA)", nunca se le suma nada.
-                const rango = calcularTotalesRango(p.lineas, 0);
-                return formatearRangoPrecio(rango.totalSinIvaMin, rango.totalSinIvaMax);
-              },
-            },
-            {
-              key: 'estado',
-              label: 'Estado',
-              render: (p) => {
-                const cobro =
-                  p.tipo === 'orientativo' ? null : estadoCobroPresupuesto(p, facturasCobro ?? []);
-                if (cobro === 'Pagado') return <Badge variant="pagado">Pagado</Badge>;
-                if (cobro === 'Primer pago recibido')
-                  return <Badge variant="confirmada">Primer pago recibido</Badge>;
-                return (
-                  <Badge
-                    variant={
-                      p.estado === 'Aceptado' && p.tipo === 'orientativo'
-                        ? 'aceptado-orientativo'
-                        : (VARIANTE_ESTADO[p.estado] ?? 'default')
-                    }
-                  >
-                    {p.estado}
-                  </Badge>
-                );
-              },
-            },
-            {
-              key: 'acciones',
-              label: '',
-              sortable: false,
-              render: (p) => {
-                const esAceptado = p.estado === 'Aceptado';
-                const esOrientativo = p.tipo === 'orientativo';
-                // Los orientativos solo sirven para dar una idea al cliente y llevarlo a un
-                // presupuesto real — nunca se firman ni se facturan, solo cambian de estado
-                // (Aceptado/Rechazado/Pendiente).
-                const menu: AccionMenu[] = [
-                  { label: 'Editar / Firmar', onClick: () => setPresupuestoSeleccionado(p) },
-                  { label: 'Descargar PDF', onClick: () => handleDescargarPdf(p) },
-                  {
-                    label: 'Descargar PDF firmado',
-                    onClick: () => handleDescargarFirmado(p, 'firmado'),
-                    oculto: !p.firmado,
-                  },
-                  {
-                    label: 'Descargar certificado de firma',
-                    onClick: () => handleDescargarFirmado(p, 'certificado'),
-                    oculto: !p.firmado || !p.documenso_envelope_id,
-                  },
-                  {
-                    label: 'Descargar PDF traducido (uso interno)',
-                    onClick: () => handleDescargarPdfTraducido(p),
-                    oculto: !p.traduccion,
-                  },
-                  {
-                    label: 'Marcar como aceptado',
-                    onClick: () => cambiarEstadoMutation.mutate({ p, estado: 'Aceptado' }),
-                    oculto: p.estado === 'Aceptado',
-                  },
-                  {
-                    label: 'Marcar como pendiente',
-                    onClick: () => cambiarEstadoMutation.mutate({ p, estado: 'Pendiente' }),
-                    oculto: p.estado === 'Pendiente',
-                  },
-                  {
-                    label: 'Marcar como rechazado',
-                    onClick: () => cambiarEstadoMutation.mutate({ p, estado: 'Rechazado' }),
-                    oculto: p.estado === 'Rechazado',
-                    destructivo: true,
-                  },
-                  {
-                    label: 'Crear presupuesto normal vinculado',
-                    onClick: () => setCreandoDesdeOrientativo(p),
-                    oculto: !esOrientativo || !esAceptado,
-                  },
-                  {
-                    label: 'Crear factura completa',
-                    onClick: () => setFacturandoDesde({ presupuesto: p }),
-                    oculto: !esAceptado || esOrientativo,
-                  },
-                  {
-                    label: 'Crear anticipo (acompte)',
-                    onClick: () => setCreandoAcompte(p),
-                    oculto: !esAceptado || esOrientativo,
-                  },
-                  { label: 'Eliminar', onClick: () => handleEliminar(p), destructivo: true },
-                ];
-                return <AccionesFila rapidas={rapidasPresupuesto(p)} menu={menu} />;
-              },
-            },
-          ]}
-        />
-      </div>
+      {modo === 'pais' ? (
+        <div className={`grid gap-4 ${solo ? '' : 'xl:grid-cols-2'}`}>
+          {solo ? panelPais(solo) : [panelPais('FR'), panelPais('ES')]}
+        </div>
+      ) : (
+        <section>
+          <div className="mb-3">
+            <h2 className="text-xl font-semibold text-gray-900">Francia y España juntos</h2>
+            <p className="text-xs text-gray-500">
+              {filtrados.length} presupuestos · base{' '}
+              {formatearPrecio(filtrados.filter(esNormal).reduce((s, p) => s + totalPresupuestoSinIva(p), 0))} · con
+              impuestos {formatearPrecio(filtrados.filter(esNormal).reduce((s, p) => s + totalPresupuesto(p), 0))}
+            </p>
+          </div>
+          {tabla(filtrados, columnasJuntos)}
+        </section>
+      )}
+
+      <RelanzarModal presupuesto={relanzando} autor={nombreUsuarioActual} onClose={() => setRelanzando(null)} />
 
       <CrearAcompteModal
         presupuesto={creandoAcompte}
