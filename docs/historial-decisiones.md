@@ -1408,3 +1408,17 @@ y `20261210120200_proveedores_papelera` (sin aplicar al escribir esto).
     real (`Compte;Libellé;Débit;Crédit`, 6 dígitos, coma decimal, saldos) salvo en que entrecomilla todos los campos
     y usa CRLF (el modelo: sin comillas, LF) y en que una cuenta de más de 6 dígitos no se recorta. Probar con un
     import real antes de la liasse de 2026.
+
+## 2026-12-13 — Publicado el paquete del 10/12 (rama `integracion-10dic`)
+
+Gabriel veía «la versión antigua»: producción estaba al día con `main`, pero el trabajo del 10/12 (Solicitudes
+con bandeja Hoy, Contabilidad con apertura/TVA/cierre mensual/FEC, Fiscalidad con calendario automático y
+Finanzas con firma cancelada, previsión de cobros y rectificativa parcial) se quedó en `integracion-10dic` sin
+unirse a `main`. Las migraciones de Finanzas/Contabilidad y 5 Edge Functions ya estaban en producción desde el
+10/12; el frontend no.
+- Unión en `main` con 5 conflictos resueltos (versiones de presupuesto + avisos de cancelación de firma;
+  proveedores con cuenta habitual + papelera; `documenso-crear-envelope` con `versionId` + acción `cancelar`).
+- Aplicadas las 3 migraciones de Fiscalidad (ficheros renombrados a la versión de producción 20261213120358,
+  …120400 y …120402) y desplegadas `avisos-fiscales` (nueva, cron 06:15 UTC) y `documenso-crear-envelope`.
+- Regla: antes de dar por publicado un cambio, comprobar que no queda trabajo en ramas o worktrees sin unir
+  (`git log main..<rama>`).
