@@ -102,8 +102,10 @@ borderRadius: {
 }
 ```
 
-**Prohibido siempre:** gradientes · animaciones decorativas · emojis en botones ·
-colores vivos saturados · negro puro.
+**Prohibido siempre:** gradientes · emojis en botones · colores vivos saturados · negro puro.
+
+Animaciones: permitidas desde 2026-12-13 (decisión de Gabriel) — las de las propuestas de diseño elegidas
+(entradas, transiciones entre pestañas, barras que crecen, etc.), suaves y respetando `prefers-reduced-motion`.
 
 Ya no está prohibido usar Google Fonts (Poppins) ni radios grandes — eso pasó a ser
 el estándar del CRM tras esta actualización de diseño.
