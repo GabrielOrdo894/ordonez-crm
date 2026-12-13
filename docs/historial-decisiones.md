@@ -1561,3 +1561,40 @@ tabulares), Ajustes propuesta 9 (centro de control, buscador, registro de cambio
 Presupuestos propuesta 7, ficha de cliente por obra (propuesta 8), Facturas 1, Proveedores 2, Visitas 3 +
 calendario 9 y Contabilidad (pestañas 1, estilo 5, banco 3, cabeceras 9). Migraciones `presupuestos_vistas` y
 `config_cambios` aplicadas en producción con su versión real. Móvil queda pendiente de que Gabriel diga la propuesta.
+
+## 2026-12-13 — App móvil `/rapido` rediseñada con la propuesta 8 «Una mano»
+
+Gabriel eligió la propuesta 8 del artefacto «CRM · Móvil · 8 propuestas» y pidió en esa ronda **buscar clientes con
+todo lo que tienen dentro** y un **creador de presupuestos** pensado para el móvil.
+
+- **Estructura**: todo en la mitad de abajo. El contenido se apila desde abajo (`Pila`) y una barra flotante
+  (`BarraFlotante` en `rapido/ui.tsx`) cambia de sección Hoy · Clientes · Crear, también deslizando sobre ella; a
+  los lados, «Atrás» y el menú «Todo» (o «Siguiente» en el creador). Estado en la URL: `?sec=`, `?cliente=` (con
+  historial, el «atrás» del móvil cierra la ficha) y `?accion=` de siempre (`km|visitas|legal|ticket|fotos`, los
+  accesos directos del manifest abren su hoja). `RapidoPage.tsx` es solo el armazón y la vista Hoy.
+- **Acciones rápidas de siempre** (kilometraje, ticket, fotos de obra, visitas pendientes, datos legales): las
+  mismas secciones, movidas tal cual a `rapido/secciones.tsx` y abiertas en una hoja inferior (`HojaInferior`).
+  «Ir al CRM completo» y quitar la huella están en el menú «Todo». La cola sin conexión (`AvisoCola`) sigue arriba.
+- **Hoy**: visitas de hoy (desliza → llama, ← abre WhatsApp; tocar abre la ficha del cliente) y los botones de
+  las acciones. **Clientes**: lista con el pendiente de cobro de cada uno y el buscador abajo (nombre sin acentos,
+  calle o teléfono tecleado con o sin prefijo, `filtrarClientes`). **Ficha**: páginas laterales Resumen, Visitas,
+  Presupuestos, Facturas (con sus pagos), Notas y Fotos, más Llamar, WhatsApp, Mapa y Presupuesto. Solo lectura.
+- **Mismas consultas que la ficha de escritorio**: las queries de la ficha se sacaron de
+  `ClienteDetalleContenido.tsx` a `clientes/useDatosCliente.ts` (mismas queryKey y select), que usan las dos
+  fichas; `consultaFacturasConTelefono` la comparten la ficha y el pendiente de la lista.
+- **Creador** (`rapido/CrearPresupuestoMovil.tsx`, lógica pura en `rapido/presupuestoMovil.ts` con tests): cliente
+  → partidas (catálogo `lineas_catalogo` del idioma del documento o partida libre; desliza ← quita, → duplica;
+  tocar edita en hoja con referencia, designación, tipo de servicio, unidad, cantidad y precio) → revisar. España
+  siempre IVA 21 %; Francia TVA 10/20. El borrador se guarda en el móvil hasta terminarlo.
+- **Alta del presupuesto**: el alta que hacía `PresupuestoForm.tsx` en línea (número de la serie, nota en la visita,
+  eventos, `vincularSolicitudPorContacto`) pasó a `finanzas/presupuestos/crearPresupuesto.ts`
+  (`insertarPresupuestoNuevo`) y la usan el formulario y el móvil. El móvil (`enviarPresupuesto` en `envios.ts`)
+  añade la versión V1, una entrada `origen` «Creado desde el móvil» en `presupuesto_registro`, los datos bancarios
+  de la entidad, la traducción interna si es de Francia y el pipeline. Queda en **Borrador**, validez emisión + 15
+  días, formato rápido, **sin enlace de Documenso y sin enviar nada al cliente**.
+- **Sin conexión**: el presupuesto entra en la cola (`EnvioPresupuesto` en `colaOffline.ts`) con su id fijado al
+  crearlo, y se envía con la misma `enviarPresupuesto`; un reintento ve que ya existe y no duplica. El número se
+  asigna al enviarse.
+- **Animaciones** (clases `rp-*` en `globals.css`, apagadas con `prefers-reduced-motion`): hoja que sube con muelle,
+  filas y partidas que vuelven con muelle al soltarlas, indicador de la barra que se desliza, entrada escalonada.
+- **Sin probar en un móvil real** (verificado lint, tipos, tests y build); sin migraciones.

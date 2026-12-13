@@ -1,8 +1,10 @@
 import { isAuthRetryableFetchError } from '@supabase/supabase-js';
+import type { NuevoPresupuesto } from '../finanzas/presupuestos/types';
 
 // Cola de envíos sin conexión de la pantalla de acciones rápidas (2026-09-28, petición de Gabriel:
 // "que estemos en un lugar y se pueda registrar la ubicación y dejar que se envíe cuando tengas
-// internet"). Lo que se hace sin cobertura (kilometraje, foto de ticket, fotos de obra) se guarda en
+// internet"). Lo que se hace sin cobertura (kilometraje, foto de ticket, fotos de obra, presupuesto
+// en borrador) se guarda en
 // el propio móvil (IndexedDB, que admite las fotos como Blob) y se envía después con las MISMAS
 // funciones que el envío directo (envios.ts) — la cola no tiene lógica de negocio propia.
 // Si el móvil borra los datos del sitio o se desinstala la app antes de enviarse, se pierde.
@@ -30,7 +32,18 @@ export type EnvioFotos = {
   fotos: ArchivoPendiente[];
 };
 
-export type Envio = EnvioKm | EnvioTicket | EnvioFotos;
+/** Presupuesto en Borrador del creador móvil (2026-12-13). `idPresupuesto` se fija al crearlo, así un
+ * reintento (o el envío directo que se cortó a medias) nunca crea dos presupuestos. El número de la
+ * serie se asigna al enviarse. */
+export type EnvioPresupuesto = {
+  tipo: 'presupuesto';
+  idPresupuesto: string;
+  autor: string;
+  etiqueta: string;
+  nuevo: NuevoPresupuesto;
+};
+
+export type Envio = EnvioKm | EnvioTicket | EnvioFotos | EnvioPresupuesto;
 export type Pendiente = Envio & { id: string; creado: string; ultimoError?: string };
 
 const BD = 'crm-rapido';

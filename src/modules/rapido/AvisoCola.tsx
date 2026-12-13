@@ -15,6 +15,7 @@ function describir(p: Pendiente): string {
   const hora = new Date(p.creado).toLocaleString('es', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
   if (p.tipo === 'km') return `Kilometraje${p.etiquetaVisita ? ` (${p.etiquetaVisita})` : ''} · ${hora}`;
   if (p.tipo === 'ticket') return `Foto de ticket${p.nota.trim() ? ` (${p.nota.trim()})` : ''} · ${hora}`;
+  if (p.tipo === 'presupuesto') return `Presupuesto en borrador (${p.etiqueta}) · ${hora}`;
   return `${p.fotos.length} foto(s) de obra (${p.obraNombre}) · ${hora}`;
 }
 
@@ -44,6 +45,7 @@ export function AvisoCola() {
       if (resultado.enviados > 0) {
         queryClient.invalidateQueries({ queryKey: ['gastos'] });
         queryClient.invalidateQueries({ queryKey: ['galeria'] });
+        queryClient.invalidateQueries({ queryKey: ['presupuestos'] });
         toast.success(`${resultado.enviados} envío(s) guardado(s) sin conexión ya están en el CRM`);
       }
       if (resultado.conError > 0) toast.error(`${resultado.conError} envío(s) no se pudieron guardar — revísalos en el aviso de arriba`);
