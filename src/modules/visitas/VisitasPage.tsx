@@ -6,27 +6,31 @@ import { supabase } from '../../lib/supabase';
 import { avisoDocumentosActivosDeVisita } from '../../lib/avisoVisita';
 import { cambiarEstadoVisita, retirarEventosDeVisitas } from './cambiarEstadoVisita';
 import { limpiarVisitaAgendadaPorVisitas } from '../../lib/funnelTracking';
-import { formatearTelefonoVisual } from '../clientes/types';
 import { useAuth } from '../../hooks/useAuth';
 import { useToast } from '../../hooks/useToast';
 import { useConfirmar, useConfirmarConMotivo } from '../../hooks/useConfirm';
 import { useSeleccionMultiple } from '../../hooks/useSeleccionMultiple';
 import { Select } from '../../components/ui/Select';
 import { Input } from '../../components/ui/Input';
-import { Table } from '../../components/ui/Table';
-import { Badge, estadoToVariant } from '../../components/ui/Badge';
-import { Button } from '../../components/ui/Button';
-import { KpiRow } from '../../components/ui/Kpi';
 import { BulkActionsBar } from '../../components/ui/BulkActionsBar';
-import { AccionesFila, type AccionRapida } from '../../components/ui/AccionesFila';
-import { VisitaResumenModal } from './VisitaResumenModal';
-import { fechaVisitaCorta, hoyLocalIso, isoLocal } from '../../lib/fechas';
+import type { AccionRapida } from '../../components/ui/AccionesFila';
+import { hoyLocalIso } from '../../lib/fechas';
 import { useCatalogosVisitas } from './useCatalogosVisitas';
+import { VisitasCabecera } from './VisitasCabecera';
+import { VisitaFilaTarjeta } from './VisitaFilaTarjeta';
+import { estadoVisible, idiomaVisita } from './semanaVisitas';
 import type { EstadoVisita, Visita } from './types';
 import type { VisitaModalContext } from '../../components/layout/AppLayout';
 
 const ESTADOS = ['Todos', 'Pendiente', 'Realizada', 'Cancelada'];
 const PAISES = ['Todos', 'España', 'Francia'];
+const IDIOMAS = [
+  { value: 'Todos', label: 'Todos' },
+  { value: 'FR', label: 'Francés (FR)' },
+  { value: 'ES', label: 'Español (ES)' },
+];
+// Las anteriores se muestran por tandas: con todo el histórico la página se hacía eterna.
+const TANDA_ANTERIORES = 15;
 
 export default function VisitasPage() {
   const navigate = useNavigate();
@@ -43,10 +47,11 @@ export default function VisitasPage() {
   const [busqueda, setBusqueda] = useState('');
   const [filtroEstado, setFiltroEstado] = useState('Todos');
   const [filtroPais, setFiltroPais] = useState('Todos');
+  const [filtroIdioma, setFiltroIdioma] = useState('Todos');
+  const [verAnteriores, setVerAnteriores] = useState(TANDA_ANTERIORES);
   const [filtroEmpleado, setFiltroEmpleado] = useState('Todos');
   const [desde, setDesde] = useState('');
   const [hasta, setHasta] = useState('');
-  const [visitaResumen, setVisitaResumen] = useState<Visita | null>(null);
   const { seleccion, toggleFila, toggleTodas, limpiar } = useSeleccionMultiple();
 
   const { data: visitas, isLoading } = useQuery({
@@ -134,15 +139,24 @@ export default function VisitasPage() {
     );
     return ordenadas.filter((v) => {
       if (!v.fecha_visita) return false; // clientes creados sin visita programada (ver ClienteForm)
-      if (filtroEstado !== 'Todos' && v.estado !== filtroEstado) return false;
+      // Solo tres estados visibles: un estado desconocido o vacío cuenta como Pendiente (estadoVisible).
+      if (filtroEstado !== 'Todos' && estadoVisible(v.estado) !== filtroEstado) return false;
+      if (filtroIdioma !== 'Todos' && idiomaVisita(v.idioma) !== filtroIdioma) return false;
       if (filtroPais !== 'Todos' && v.pais !== filtroPais) return false;
       if (filtroEmpleado !== 'Todos' && v.empleado !== filtroEmpleado) return false;
       if (desde && (!v.fecha_visita || v.fecha_visita < desde)) return false;
       if (hasta && (!v.fecha_visita || v.fecha_visita > hasta)) return false;
-      if (q && !`${v.nombre} ${v.apellidos} ${v.telefono}`.toLowerCase().includes(q)) return false;
+      if (q && !`${v.nombre} ${v.apellidos} ${v.telefono} ${v.zona ?? ''} ${v.tipo ?? ''}`.toLowerCase().includes(q)) return false;
       return true;
     });
-  }, [visitas, busqueda, filtroEstado, filtroPais, filtroEmpleado, desde, hasta]);
+  }, [visitas, busqueda, filtroEstado, filtroPais, filtroIdioma, filtroEmpleado, desde, hasta]);
+
+  // Próximas (de hoy en adelante, de la más cercana a la más lejana) y anteriores (de la más reciente
+  // hacia atrás), como en la propuesta 3.
+  const hoy = hoyLocalIso();
+  const ahora = new Date();
+  const proximas = useMemo(() => filtradas.filter((v) => (v.fecha_visita ?? '') >= hoy).reverse(), [filtradas, hoy]);
+  const anteriores = useMemo(() => filtradas.filter((v) => (v.fecha_visita ?? '') < hoy), [filtradas, hoy]);
 
   const abrirReprogramarVisita = (v: Visita) => {
     navigate(`/visitas/${v.id}/reprogramar`);
@@ -196,82 +210,75 @@ export default function VisitasPage() {
         onClick: () => cancelarConMotivo([v.id]),
       },
     };
-    return (['Pendiente', 'Realizada', 'Cancelada'] as EstadoVisita[]).filter((e) => e !== v.estado).map((e) => opciones[e]);
+    return (['Pendiente', 'Realizada', 'Cancelada'] as EstadoVisita[]).filter((e) => e !== estadoVisible(v.estado)).map((e) => opciones[e]);
   };
 
-  const kpis = useMemo(() => {
-    const todas = (visitas ?? []).filter((v) => v.fecha_visita);
-    const hoyISO = hoyLocalIso();
-    const inicioSemana = new Date();
-    inicioSemana.setDate(inicioSemana.getDate() - ((inicioSemana.getDay() + 6) % 7));
-    const inicioSemanaISO = isoLocal(inicioSemana);
-    const finSemana = new Date(inicioSemana);
-    finSemana.setDate(finSemana.getDate() + 6);
-    const finSemanaISO = isoLocal(finSemana);
-
-    const hoy = todas.filter((v) => v.fecha_visita === hoyISO).length;
-    const confirmadas = todas.filter((v) => v.estado === 'Realizada').length;
-    const estaSemana = todas.filter(
-      (v) => v.fecha_visita && v.fecha_visita >= inicioSemanaISO && v.fecha_visita <= finSemanaISO,
-    ).length;
-    const visitasFrancia = todas.filter((v) => v.pais === 'Francia').length;
-    const visitasEspana = todas.filter((v) => v.pais === 'España').length;
-
-    return [
-      { label: 'Total visitas', valor: todas.length },
-      { label: 'Hoy', valor: hoy, acento: true },
-      { label: 'Esta semana', valor: estaSemana },
-      { label: 'Visitas confirmadas', valor: confirmadas },
-      { label: 'Visitas Francia', valor: visitasFrancia, acento: true },
-      { label: 'Visitas España', valor: visitasEspana },
-    ];
-  }, [visitas]);
+  const fila = (v: Visita) => (
+    <VisitaFilaTarjeta
+      key={v.id}
+      visita={v}
+      ahora={ahora}
+      hoy={hoy}
+      seleccionada={seleccion.has(v.id)}
+      onToggle={() => toggleFila(v.id)}
+      onAbrir={() => navigate(`/visitas/${v.id}`)}
+      rapidas={accionesRapidas(v)}
+      menu={[
+        { label: 'Modificar', onClick: () => abrirEditarVisita(v) },
+        { label: 'Reprogramar', onClick: () => abrirReprogramarVisita(v) },
+        { label: 'Eliminar', onClick: () => handleEliminar(v), destructivo: true },
+      ]}
+    />
+  );
 
   return (
     <div>
-      <div className="flex items-center gap-2 mb-3 flex-wrap">
-        <div className="relative flex-1 max-w-xs">
+      <VisitasCabecera visitas={visitas ?? []} onNuevaVisita={() => abrirNuevaVisita()} />
+
+      <div className="flex items-end gap-2 mb-3 flex-wrap">
+        <div className="relative w-64">
           <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400" />
           <input
             value={busqueda}
             onChange={(e) => setBusqueda(e.target.value)}
-            placeholder="Buscar por nombre, apellidos o teléfono"
-            className="w-full border border-gray-200 rounded-sm pl-8 pr-2.5 py-1.5 text-sm focus:border-brand focus:outline-none"
+            placeholder="Buscar nombre, teléfono, zona o tipo"
+            className="w-full border border-gray-200 rounded-sm bg-surface pl-8 pr-2.5 py-1.5 text-sm focus:border-brand focus:outline-none"
           />
         </div>
-        <span className="text-sm text-gray-500 ml-auto">{filtradas.length} visitas</span>
-        <Button onClick={() => abrirNuevaVisita()} className="px-4 py-2 text-sm">
-          + Nueva visita
-        </Button>
-      </div>
-
-      <div className="flex items-end gap-2 mb-4 flex-wrap">
         <Select
           label="Estado"
           options={ESTADOS.map((v) => ({ value: v, label: v }))}
           value={filtroEstado}
           onChange={(e) => setFiltroEstado(e.target.value)}
-          className="w-40"
+          className="w-36"
         />
+        <Select label="Idioma" options={IDIOMAS} value={filtroIdioma} onChange={(e) => setFiltroIdioma(e.target.value)} className="w-36" />
         <Select
           label="País"
           options={PAISES.map((v) => ({ value: v, label: v }))}
           value={filtroPais}
           onChange={(e) => setFiltroPais(e.target.value)}
-          className="w-40"
+          className="w-32"
         />
         <Select
           label="Empleado"
           options={EMPLEADOS_FILTRO.map((v) => ({ value: v, label: v }))}
           value={filtroEmpleado}
           onChange={(e) => setFiltroEmpleado(e.target.value)}
-          className="w-56"
+          className="w-52"
         />
-        <Input label="Fecha desde" type="date" value={desde} onChange={(e) => setDesde(e.target.value)} className="w-40" />
-        <Input label="Fecha hasta" type="date" value={hasta} onChange={(e) => setHasta(e.target.value)} className="w-40" />
+        <Input label="Desde" type="date" value={desde} onChange={(e) => setDesde(e.target.value)} className="w-36" />
+        <Input label="Hasta" type="date" value={hasta} onChange={(e) => setHasta(e.target.value)} className="w-36" />
+        <label className="ml-auto flex items-center gap-1.5 pb-2 text-sm text-gray-500 cursor-pointer">
+          <input
+            type="checkbox"
+            className="accent-brand"
+            checked={filtradas.length > 0 && filtradas.every((v) => seleccion.has(v.id))}
+            onChange={() => toggleTodas(filtradas.map((v) => v.id))}
+          />
+          {filtradas.length} visitas
+        </label>
       </div>
-
-      <KpiRow items={kpis} />
 
       <BulkActionsBar
         count={seleccion.size}
@@ -317,87 +324,35 @@ export default function VisitasPage() {
         ]}
       />
 
-      <div className="bg-surface border border-gray-200 rounded-sm overflow-hidden">
-        <Table
-          loading={isLoading}
-          data={filtradas}
-          emptyMessage="No hay visitas registradas"
-          onRowClick={(v) => setVisitaResumen(v)}
-          seleccion={seleccion}
-          onToggleFila={toggleFila}
-          onToggleTodas={toggleTodas}
-          columns={[
-            {
-              key: 'nombre',
-              label: 'Nombre + apellidos',
-              sortValue: (v) => `${v.nombre} ${v.apellidos}`,
-              render: (v) => (
-                <div>
-                  <p className="font-medium text-gray-900">{v.nombre}</p>
-                  <p className="text-xs text-gray-500">{v.apellidos}</p>
-                </div>
-              ),
-            },
-            {
-              key: 'fecha_visita',
-              label: 'Fecha y hora',
-              sortValue: (v) => `${v.fecha_visita ?? ''} ${v.hora_visita ?? ''}`,
-              render: (v) => (
-                <div>
-                  <p className="font-semibold text-gray-900">{fechaVisitaCorta(v.fecha_visita)}</p>
-                  <p className="text-xs text-gray-500">{v.hora_visita?.slice(0, 5) ?? '—'}</p>
-                </div>
-              ),
-            },
-            {
-              key: 'zona',
-              label: 'Lugar',
-              sortValue: (v) => v.zona ?? '',
-              render: (v) => (
-                <div>
-                  <p className="font-medium text-gray-900">{v.zona || '—'}</p>
-                  <p className="text-xs text-gray-500">{v.pais === 'España' ? '🇪🇸 España' : v.pais === 'Francia' ? '🇫🇷 Francia' : ''}</p>
-                </div>
-              ),
-            },
-            { key: 'telefono', label: 'Teléfono', render: (v) => formatearTelefonoVisual(v.telefono) },
-            { key: 'tipo', label: 'Tipo reforma' },
-            { key: 'empleado', label: 'Empleado' },
-            {
-              key: 'estado',
-              label: 'Estado',
-              render: (v) => <Badge variant={estadoToVariant(v.estado)}>{v.estado}</Badge>,
-            },
-            {
-              key: 'acciones',
-              label: 'Acciones',
-              sortable: false,
-              render: (v) => (
-                <AccionesFila
-                  rapidas={v.estado ? accionesRapidas(v) : []}
-                  menu={[
-                    { label: 'Modificar', onClick: () => abrirEditarVisita(v) },
-                    { label: 'Reprogramar', onClick: () => abrirReprogramarVisita(v) },
-                    { label: 'Eliminar', onClick: () => handleEliminar(v), destructivo: true },
-                  ]}
-                />
-              ),
-            },
-          ]}
-        />
-      </div>
+      {isLoading ? (
+        <div className="h-64 bg-surface border border-gray-200 rounded-sm animate-pulse" />
+      ) : filtradas.length === 0 ? (
+        <p className="py-10 text-center text-sm text-gray-400">No hay visitas con estos filtros</p>
+      ) : (
+        <>
+          <p className="mt-3 mb-1.5 text-[11px] uppercase tracking-wider text-gray-400">Próximas · {proximas.length}</p>
+          <div className="grid gap-2">
+            {proximas.length === 0 && <p className="text-sm text-gray-400">Sin visitas próximas</p>}
+            {proximas.map(fila)}
+          </div>
 
-      <VisitaResumenModal
-        visita={visitaResumen}
-        onClose={() => setVisitaResumen(null)}
-        onModificar={(v) => {
-          setVisitaResumen(null);
-          abrirEditarVisita(v);
-        }}
-        onCancelar={async (v) => {
-          if (await cancelarConMotivo([v.id])) setVisitaResumen(null);
-        }}
-      />
+          {anteriores.length > 0 && (
+            <>
+              <p className="mt-5 mb-1.5 text-[11px] uppercase tracking-wider text-gray-400">Anteriores · {anteriores.length}</p>
+              <div className="grid gap-2">{anteriores.slice(0, verAnteriores).map(fila)}</div>
+              {anteriores.length > verAnteriores && (
+                <button
+                  type="button"
+                  onClick={() => setVerAnteriores((n) => n + TANDA_ANTERIORES * 2)}
+                  className="mt-3 text-sm font-medium text-brand hover:underline"
+                >
+                  Mostrar más ({anteriores.length - verAnteriores} restantes)
+                </button>
+              )}
+            </>
+          )}
+        </>
+      )}
     </div>
   );
 }
