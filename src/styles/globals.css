@@ -239,3 +239,71 @@ input[type='date']:focus::-webkit-calendar-picker-indicator {
   from { transform: translateX(100%); }
   to { transform: translateX(0); }
 }
+
+/* App móvil /rapido — propuesta 8 «Una mano» (2026-12-13): hoja inferior y filas que vuelven con
+   muelle, entrada escalonada del contenido. Todo se apaga con prefers-reduced-motion. */
+.rp-muelle {
+  transition: transform 320ms cubic-bezier(0.34, 1.4, 0.5, 1);
+}
+
+.rp-indicador {
+  transition: transform 320ms cubic-bezier(0.34, 1.4, 0.5, 1);
+}
+
+@keyframes rp-hoja-in {
+  from { transform: translateY(105%); }
+  to { transform: translateY(0); }
+}
+
+@keyframes rp-fondo-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes rp-entra {
+  from { opacity: 0; transform: translateY(14px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.rp-hoja {
+  animation: rp-hoja-in 420ms cubic-bezier(0.34, 1.4, 0.5, 1);
+}
+
+.rp-hoja-cierra {
+  transform: translateY(105%);
+  transition: transform 240ms cubic-bezier(0.4, 0, 1, 1);
+}
+
+.rp-fondo {
+  animation: rp-fondo-in 240ms ease-out;
+}
+
+.rp-fondo-cierra {
+  opacity: 0;
+  transition: opacity 240ms ease-in;
+}
+
+.rp-entra {
+  animation: rp-entra 360ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.rp-sin-barra {
+  scrollbar-width: none;
+}
+
+.rp-sin-barra::-webkit-scrollbar {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rp-muelle,
+  .rp-indicador,
+  .rp-hoja,
+  .rp-hoja-cierra,
+  .rp-fondo,
+  .rp-fondo-cierra,
+  .rp-entra {
+    animation: none !important;
+    transition: none !important;
+  }
+}

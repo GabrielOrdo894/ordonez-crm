@@ -5,7 +5,21 @@ import type { NuevoGasto } from '../finanzas/gastos/types';
 import { abrirOCrearFichaGaleria, cargarObrasDisponibles, type ObraGaleria } from '../galeria/obras';
 import { errorDeCupo, guardarFotos, siguienteOrden, subirArchivo, borrarArchivos, MAX_FOTOS_PROYECTO } from '../galeria/media';
 import type { FotoGaleria, TipoFoto } from '../galeria/types';
-import { esErrorDeRed, listarPendientes, marcarError, mensajeError, quitarPendiente, type ArchivoPendiente, type EnvioKm, type Pendiente } from './colaOffline';
+import { cargarEntidad } from '../../lib/pdfEmpresa';
+import { sincronizarPipelineCliente } from '../../lib/pipelineSync';
+import { insertarPresupuestoNuevo } from '../finanzas/presupuestos/crearPresupuesto';
+import { congelarVersion, sincronizarTraduccionVersion } from '../finanzas/presupuestos/versionesAcciones';
+import {
+  esErrorDeRed,
+  listarPendientes,
+  marcarError,
+  mensajeError,
+  quitarPendiente,
+  type ArchivoPendiente,
+  type EnvioKm,
+  type EnvioPresupuesto,
+  type Pendiente,
+} from './colaOffline';
 
 // Envíos de la pantalla de acciones rápidas — los usan tanto el envío directo (con cobertura) como
 // la cola sin conexión (colaOffline.ts), para que lo que llega a Gastos/Galería sea idéntico.
@@ -144,11 +158,79 @@ export async function enviarFotosObra({ obra, tipoFoto, fotos }: { obra: ObraGal
   return { galeriaId, subidas: nuevas.length };
 }
 
+// ---- Presupuesto en borrador (creador móvil) ---------------------------------------------------
+
+export type ResultadoPresupuesto = { id: string; numero: string | null; avisos: string[] };
+
+// Mismo alta que el CRM (insertarPresupuestoNuevo: número de la serie, nota, eventos y embudo) y la
+// versión V1, con su entrada de «origen» en el registro del presupuesto. Nunca genera enlace de
+// Documenso ni envía nada al cliente: queda en Borrador para revisarlo en el CRM. Los pasos que van
+// detrás del alta no deshacen el presupuesto si fallan: vuelven como avisos.
+export async function enviarPresupuesto(envio: EnvioPresupuesto): Promise<ResultadoPresupuesto> {
+  const { data: existente, error: errorExiste } = await supabase
+    .from('presupuestos')
+    .select('id, numero')
+    .eq('id', envio.idPresupuesto)
+    .maybeSingle();
+  if (errorExiste) throw errorExiste;
+  if (existente) return { id: existente.id, numero: existente.numero, avisos: [] }; // reintento ya guardado
+
+  // Datos bancarios de la entidad del país, como los rellena PresupuestoForm (copia para el documento).
+  let nuevo = envio.nuevo;
+  if (!nuevo.banco_iban && !nuevo.banco_titular) {
+    const { entidad } = await cargarEntidad(nuevo.pais ?? 'España');
+    nuevo = {
+      ...nuevo,
+      banco_titular: entidad.nombre_titular || null,
+      banco_nombre: entidad.banco || null,
+      banco_iban: entidad.iban || null,
+      banco_bic: entidad.bic || null,
+    };
+  }
+  const p = await insertarPresupuestoNuevo(nuevo, { autor: envio.autor, id: envio.idPresupuesto });
+  const avisos: string[] = [];
+  const paso = async (texto: string, accion: () => Promise<unknown>) => {
+    try {
+      await accion();
+    } catch (err) {
+      avisos.push(`${texto} (${mensajeError(err)})`);
+    }
+  };
+  await paso('No se pudo guardar la versión V1', () =>
+    congelarVersion(p.id, { etiqueta: 'V1', motivo: 'Versión inicial', autor: envio.autor }),
+  );
+  await paso('No se pudo anotar el origen en el registro', async () => {
+    const { error } = await supabase.from('presupuesto_registro').insert({
+      presupuesto_id: p.id,
+      tipo: 'origen',
+      titulo: 'Creado desde el móvil',
+      detalle: `Borrador creado en la app móvil del CRM (/rapido) por ${envio.autor}. Pendiente de revisar en el CRM antes de enviarlo.`,
+      autor: envio.autor,
+    });
+    if (error) throw error;
+  });
+  // Traducción interna de las obras en Francia, como al guardar desde el CRM (best-effort).
+  if (p.pais === 'Francia' && p.lineas.length > 0) {
+    await paso('No se pudo generar la traducción interna', async () => {
+      const { data, error } = await supabase.functions.invoke('traducir-presupuesto', { body: { id: p.id } });
+      if (error) throw error;
+      if (data?.error) throw new Error(data.error);
+      await sincronizarTraduccionVersion(p.id);
+    });
+  }
+  await paso('No se pudo actualizar el pipeline del cliente', () => sincronizarPipelineCliente(p.cliente_tel));
+  return { id: p.id, numero: p.numero, avisos };
+}
+
 // ---- Envío de la cola --------------------------------------------------------------------------
 
 async function enviarPendiente(p: Pendiente): Promise<void> {
   if (p.tipo === 'km') return enviarKm(p, p.id);
   if (p.tipo === 'ticket') return enviarTicket(p, p.id);
+  if (p.tipo === 'presupuesto') {
+    await enviarPresupuesto(p);
+    return;
+  }
   // La obra se vuelve a leer ahora: si mientras tanto se le creó la ficha de galería, se usa esa
   // (con la copia guardada en el móvil se crearía otra ficha duplicada).
   const obra = (await cargarObrasDisponibles()).find((o) => o.clave === p.obraClave);

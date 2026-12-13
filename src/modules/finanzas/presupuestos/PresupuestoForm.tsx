@@ -16,9 +16,7 @@ import { supabase } from '../../../lib/supabase';
 import { notaSistema } from '../../../lib/notaSistema';
 import { camposContactoFaltantes } from '../../../lib/datosContacto';
 import { sincronizarPipelineCliente } from '../../../lib/pipelineSync';
-import { siguienteNumero } from '../../../lib/numeracion';
 import { registrarEvento } from '../../../lib/eventos';
-import { vincularSolicitudPorContacto } from '../../../lib/funnelTracking';
 import { generarPdfPresupuesto } from '../../../lib/generarPdfPresupuesto';
 import { enviarPresupuestoAFirmar, descargarDocumentoFirmado } from '../../../lib/documenso';
 import { conAvisoDescarga } from '../../../lib/conAvisoDescarga';
@@ -62,6 +60,7 @@ import {
   sincronizarVersionEnCurso,
 } from './versionesAcciones';
 import { useVersionesPresupuesto } from './VersionesPresupuesto';
+import { insertarPresupuestoNuevo } from './crearPresupuesto';
 import { SELECT_FACTURAS_COBRO, type FacturaParaCobro } from './estadoCobro';
 import { Modal } from '../../../components/ui/Modal';
 import {
@@ -830,52 +829,11 @@ export function PresupuestoForm({
         return presupuesto.id;
       }
 
-      // Un avenant no gasta número de la serie: es <número del original>-A<n>.
-      let numero: string;
-      if (avenantDe) {
-        const { count, error: errorCuenta } = await supabase
-          .from('presupuestos')
-          .select('id', { count: 'exact', head: true })
-          .eq('avenant_de_id', avenantDe.id);
-        if (errorCuenta) throw errorCuenta;
-        numero = `${avenantDe.numero ?? 'P'}-A${(count ?? 0) + 1}`;
-      } else {
-        numero = await siguienteNumero('seq_presupuesto');
-      }
-      const { data, error } = await supabase
-        .from('presupuestos')
-        .insert({ ...nuevo, numero })
-        .select()
-        .single();
-      if (error) throw error;
-      if (form.visita_id) {
-        await notaSistema(
-          form.visita_id,
-          `Presupuesto ${numero} creado por ${nombreUsuarioActual}`,
-        );
-      }
-      await registrarEvento(
-        'presupuesto',
-        data.id,
-        avenantDe ? `Avenant del presupuesto ${avenantDe.numero} creado` : 'Presupuesto creado',
-      );
-      if (avenantDe) {
-        await registrarEvento('presupuesto', avenantDe.id, `Avenant ${numero} creado`);
-      } else {
-        // Un avenant no es un cliente nuevo: no se cruza con las solicitudes del embudo.
-        await vincularSolicitudPorContacto(data.id, {
-          telefono: nuevo.cliente_tel,
-          email: nuevo.cliente_email,
-          nombre: nuevo.cliente_nombre,
-        });
-      }
-      if (desdeOrientativo) {
-        await registrarEvento(
-          'presupuesto',
-          desdeOrientativo.id,
-          `Presupuesto normal ${numero} creado a partir de este orientativo`,
-        );
-      }
+      const data = await insertarPresupuestoNuevo(nuevo, {
+        autor: nombreUsuarioActual,
+        avenantDe,
+        desdeOrientativo,
+      });
       // Primera versión antes del enlace de firma, para que el sobre quede guardado en ella.
       await pasoVersion(() =>
         congelarVersion(data.id, { etiqueta: 'V1', motivo: 'Versión inicial', autor: nombreUsuarioActual }),
