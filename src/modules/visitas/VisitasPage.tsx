@@ -235,6 +235,8 @@ export default function VisitasPage() {
     <div>
       <VisitasCabecera visitas={visitas ?? []} onNuevaVisita={() => abrirNuevaVisita()} />
 
+      {/* Propuesta 3: el panel de la tabla entra deslizándose desde la izquierda (el calendario, desde la derecha). */}
+      <div className="anim-panel anim-panel-izq">
       <div className="flex items-end gap-2 mb-3 flex-wrap">
         <div className="relative w-64">
           <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400" />
@@ -353,6 +355,7 @@ export default function VisitasPage() {
           )}
         </>
       )}
+      </div>
     </div>
   );
 }

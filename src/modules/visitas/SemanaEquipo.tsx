@@ -1,4 +1,4 @@
-import { useMemo, useState, type CSSProperties, type DragEvent } from 'react';
+import { useEffect, useMemo, useState, type CSSProperties, type DragEvent } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ChevronLeft, ChevronRight, Plus, Users } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
@@ -60,6 +60,14 @@ export function SemanaEquipo({ visitas, lunes, onCambiarSemana, onVer, onNuevaVi
   const [filtroEstado, setFiltroEstado] = useState<'Todos' | EstadoVisita>('Todos');
   const [filtroIdioma, setFiltroIdioma] = useState<'Todos' | 'FR' | 'ES'>('Todos');
   const [hover, setHover] = useState<{ visita: Visita; rect: DOMRect } | null>(null);
+  // Propuesta 9: los bloques crecen desde la izquierda solo al entrar en el calendario, no al cambiar de
+  // semana ni de filtro (como en la maqueta).
+  const [entrando, setEntrando] = useState(true);
+  useEffect(() => {
+    const t = window.setTimeout(() => setEntrando(false), 2000);
+    return () => window.clearTimeout(t);
+  }, []);
+  let ordenBloque = 0;
 
   const filtradas = useMemo(
     () =>
@@ -134,6 +142,7 @@ export function SemanaEquipo({ visitas, lunes, onCambiarSemana, onVer, onNuevaVi
     const estado = estadoVisible(v.estado);
     const est = ESTILO_ESTADO[estado];
     const movible = estado === 'Pendiente';
+    const orden = ordenBloque++;
     return (
       <div
         key={v.id}
@@ -145,10 +154,10 @@ export function SemanaEquipo({ visitas, lunes, onCambiarSemana, onVer, onNuevaVi
         onClick={() => onVer(v)}
         onMouseEnter={(e) => setHover({ visita: v, rect: e.currentTarget.getBoundingClientRect() })}
         onMouseLeave={() => setHover(null)}
-        className={`rounded-sm border px-1.5 py-1 text-[11px] leading-tight cursor-pointer overflow-hidden hover:shadow-sm ${est.clase} ${
+        className={`${entrando ? 'anim-bloque-semana ' : ''}rounded-sm border px-1.5 py-1 text-[11px] leading-tight cursor-pointer overflow-hidden hover:shadow-sm ${est.clase} ${
           movible ? 'active:cursor-grabbing' : ''
         }`}
-        style={est.style}
+        style={entrando ? { ...est.style, animationDelay: `${orden * 35}ms` } : est.style}
       >
         <p className="flex items-center gap-1 font-semibold tabular-nums whitespace-nowrap">
           <IdiomaEtiqueta idioma={v.idioma} compacta />

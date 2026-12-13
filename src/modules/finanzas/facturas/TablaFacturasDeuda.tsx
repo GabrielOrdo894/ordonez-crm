@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useLayoutEffect, useRef, type ReactNode } from 'react';
 import { Badge } from '../../../components/ui/Badge';
 import { diasEntreIso, fechaCorta } from '../../../lib/fechas';
 import { formatearPrecio } from '../lineas';
@@ -92,6 +92,54 @@ export function TablaFacturasDeuda({
   const ids = grupos.flatMap((g) => g.filas.map((f) => f.id));
   const todas = ids.length > 0 && ids.every((id) => seleccion.has(id));
 
+  // Animación de la propuesta 1: al cambiar de vista, país o tramo las filas que siguen se deslizan a su
+  // nuevo sitio (FLIP sobre las celdas, solo transform/opacity) y las nuevas entran subiendo 6 px.
+  const cuerpoRef = useRef<HTMLTableSectionElement>(null);
+  const posiciones = useRef(new Map<string, number>());
+  useLayoutEffect(() => {
+    const tb = cuerpoRef.current;
+    if (!tb) return;
+    const antes = posiciones.current;
+    const ahora = new Map<string, number>();
+    const filas = Array.from(tb.querySelectorAll<HTMLTableRowElement>('tr[data-k]'));
+    filas.forEach((r) => ahora.set(r.dataset.k!, r.offsetTop));
+    posiciones.current = ahora;
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const celdas: HTMLElement[] = [];
+    filas.forEach((r) => {
+      const a = antes.get(r.dataset.k!);
+      const y = ahora.get(r.dataset.k!)!;
+      if (a === y) return;
+      for (const c of Array.from(r.children) as HTMLElement[]) {
+        c.style.transition = 'none';
+        if (a === undefined) {
+          c.style.opacity = '0';
+          c.style.transform = 'translateY(6px)';
+        } else c.style.transform = `translateY(${a - y}px)`;
+        celdas.push(c);
+      }
+    });
+    if (celdas.length === 0) return;
+    let segundo = 0;
+    const primero = requestAnimationFrame(() => {
+      segundo = requestAnimationFrame(() => {
+        celdas.forEach((c) => {
+          c.style.transition = 'transform 320ms cubic-bezier(.2,.7,.2,1), opacity 320ms';
+          c.style.transform = '';
+          c.style.opacity = '';
+        });
+      });
+    });
+    return () => {
+      cancelAnimationFrame(primero);
+      cancelAnimationFrame(segundo);
+      celdas.forEach((c) => {
+        c.style.transform = '';
+        c.style.opacity = '';
+      });
+    };
+  }, [grupos, loading]);
+
   const fila = (f: Factura) => {
     const esRect = f.tipo === 'rectificativa';
     const total = totalConIvaFactura(f);
@@ -102,6 +150,7 @@ export function TablaFacturasDeuda({
     return (
       <tr
         key={f.id}
+        data-k={f.id}
         onClick={() => onAbrir(f)}
         className={`group cursor-pointer text-sm border-b border-gray-100 hover:bg-brand-light ${seleccion.has(f.id) ? 'bg-brand-light' : 'bg-surface'}`}
       >
@@ -136,7 +185,7 @@ export function TablaFacturasDeuda({
           ) : (
             <span className="inline-flex items-center gap-1.5">
               <span className="w-[70px] h-1.5 rounded-full bg-gray-200 overflow-hidden">
-                <span className="block h-full bg-brand transition-[width] duration-500" style={{ width: `${pct * 100}%` }} />
+                <span className="block h-full bg-brand motion-safe:transition-[width] motion-safe:duration-[600ms] motion-safe:ease-[cubic-bezier(.2,.7,.2,1)]" style={{ width: `${pct * 100}%` }} />
               </span>
               <span className="text-[11.5px] text-gray-400 tabular-nums">{Math.round(pct * 100)} %</span>
             </span>
@@ -177,7 +226,7 @@ export function TablaFacturasDeuda({
             <th className="px-2.5 py-2" />
           </tr>
         </thead>
-        <tbody>
+        <tbody ref={cuerpoRef}>
           {loading &&
             Array.from({ length: 5 }).map((_, i) => (
               <tr key={i} className="bg-surface border-b border-gray-100">
@@ -200,7 +249,7 @@ export function TablaFacturasDeuda({
               const t = TRAMOS_DEUDA[g.tramo];
               const subtotal = g.filas.reduce((s, f) => s + (saldos.get(f.id) ?? 0), 0);
               return [
-                <tr key={`g${g.tramo}`} className="bg-gray-50">
+                <tr key={`g${g.tramo}`} data-k={`g${g.tramo}`} className="bg-gray-50">
                   <td colSpan={COLUMNAS} className="px-3 py-1.5 text-[11px] uppercase tracking-wide text-gray-500">
                     <span className={`inline-block w-[9px] h-[9px] rounded-[3px] mr-1.5 align-[-1px] ${t.color}`} />
                     {t.nombre} · {g.filas.length} ·{' '}

@@ -116,6 +116,8 @@ export default function CalendarioPage() {
         onNuevaVisita={() => abrirNuevaVisita()}
       />
 
+      {/* Propuesta 9: el panel del calendario entra deslizándose desde la derecha. */}
+      <div className="anim-panel">
       <div className="flex items-center gap-2 mb-4">
         <Button
           size="sm"
@@ -247,6 +249,7 @@ export default function CalendarioPage() {
           </div>
         </div>
       )}
+      </div>
     </div>
   );
 }

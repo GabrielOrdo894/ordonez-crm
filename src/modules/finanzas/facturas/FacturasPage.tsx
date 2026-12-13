@@ -514,7 +514,11 @@ export default function FacturasPage() {
     return <FacturaForm onClose={() => setRectificandoDesde(null)} factura={null} facturaOriginal={rectificandoDesde} />;
   }
   if (viendoId) {
-    return <DocumentoDetalleInline tipo="factura" id={viendoId} onClose={() => setViendoId(null)} onAbrirOtro={onAbrirOtro} />;
+    return (
+      <div className="anim-entra">
+        <DocumentoDetalleInline tipo="factura" id={viendoId} onClose={() => setViendoId(null)} onAbrirOtro={onAbrirOtro} />
+      </div>
+    );
   }
 
   const pestanas = (

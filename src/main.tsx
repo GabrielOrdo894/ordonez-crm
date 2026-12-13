@@ -6,6 +6,7 @@ import { ToastProvider } from './hooks/useToast';
 import { ConfirmProvider } from './hooks/useConfirm';
 import { TemaProvider } from './hooks/useTema';
 import './styles/globals.css';
+import './styles/animaciones-finanzas-visitas.css';
 import App from './App';
 import { AvisoErroresConsulta } from './components/AvisoErroresConsulta';
 
