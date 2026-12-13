@@ -1422,3 +1422,19 @@ unirse a `main`. Las migraciones de Finanzas/Contabilidad y 5 Edge Functions ya 
   …120400 y …120402) y desplegadas `avisos-fiscales` (nueva, cron 06:15 UTC) y `documenso-crear-envelope`.
 - Regla: antes de dar por publicado un cambio, comprobar que no queda trabajo en ramas o worktrees sin unir
   (`git log main..<rama>`).
+
+## 2026-12-13 — Ficha de cliente por obra (propuesta 8)
+
+Diseño elegido por Gabriel el 12/12 (artefacto «CRM · Ficha de cliente · 8 propuestas», propuesta 8).
+- `ClienteDetalleContenido.tsx`: a la izquierda cliente, contacto (la dirección abre Google Maps en pestaña nueva,
+  `urlGoogleMaps` en `lib/direcciones.ts`), acciones rápidas (llamar, WhatsApp, email, descargar ficha), lista de
+  obras con «Todo el cliente» y secciones: «Obras y documentos» (antes Resumen, Finanzas y Notas), «Datos y
+  etiquetas» (`ClienteDatosVista.tsx`, antes Datos y Pipeline, más etiquetas), «Historial» y «Privacidad». Al elegir
+  una obra se filtran cifras, presupuestos, facturas, pagos, notas, visitas, planning, fotos e historial.
+- La obra se deduce sin migraciones (`obrasCliente.ts`, con tests): vínculos visita/presupuesto/orientativo/avenant/
+  factura/rectificativa/planning/galería. Lo que queda sin documentos (la revisión de final de obra de Ricardo) se une
+  por dirección (calle y número normalizados) a la obra con documentos de esa dirección que empezó antes; dos obras
+  con documentos propios nunca se funden por dirección. Limitación: una visita nueva en una casa donde ya hubo obra
+  se ve dentro de la obra anterior hasta que se cree su presupuesto vinculado a la visita.
+- Una nota escrita con una obra elegida se guarda en la visita más reciente de esa obra (`notas_cliente` solo tiene
+  `visita_id`). Dentro del modal (`ClienteFicha`, prop `compacto`) las obras van encima del contenido.

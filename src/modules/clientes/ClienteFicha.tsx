@@ -16,7 +16,7 @@ export function ClienteFicha({ cliente, open, onClose, tabInicial }: ClienteFich
   if (!cliente) return null;
   return (
     <Modal open={open} onClose={onClose} title={`${cliente.nombre} ${cliente.apellidos}`} size="lg">
-      <ClienteDetalleContenido cliente={cliente} tabInicial={tabInicial} onPurgado={onClose} />
+      <ClienteDetalleContenido cliente={cliente} tabInicial={tabInicial} onPurgado={onClose} compacto />
     </Modal>
   );
 }

@@ -1,4 +1,6 @@
 import type { Visita } from '../visitas/types';
+import type { GaleriaObra, PresupuestoObra } from './obrasCliente';
+import type { FotoGaleria } from '../galeria/types';
 
 export type Cliente = {
   id: string;
@@ -323,3 +325,20 @@ export function potencialesPorVisita(clientes: Cliente[], clavesAceptadas: Set<s
       detalle: `${c.visitas.length} visita${c.visitas.length === 1 ? '' : 's'} · última ${c.visitas[0]?.fecha_visita ?? '—'}`,
     }));
 }
+
+// Filas que carga la ficha de cliente por obra (ClienteDetalleContenido.tsx y sus vistas).
+export type NotaCliente = {
+  id: string;
+  created_at: string;
+  visita_id: string;
+  tipo: string;
+  texto: string;
+  autor: string;
+  fecha_seguimiento: string | null;
+};
+
+export type PresupuestoFicha = PresupuestoObra & { cliente_tel: string | null };
+
+export type PagoFicha = { id: string; factura_id: string; fecha: string; monto: number };
+
+export type GaleriaFicha = GaleriaObra & { titulo: string | null; fotos: FotoGaleria[] };
