@@ -7,7 +7,8 @@
 //   1. Auto-completa visitas Pendiente cuya fecha_visita+hora_visita+1h ya pasó → Realizada, y
 //      genera su gasto de kilometraje pendiente de revisar (España o Francia, siempre contabilizado
 //      como gasto de Francia — ver comentario junto a OFICINA_FR más abajo).
-//   2. Marca como Rechazado los presupuestos Pendiente cuya fecha_validez ya pasó.
+//   2. Marca como Rechazado los presupuestos Pendiente cuya fecha_validez ya pasó y cancela su
+//      enlace de firma de Documenso si lo tenían.
 //   3. Marca como No concretada cualquier solicitud Nueva/Enviada que lleve 14 días sin convertirse en
 //      visita ni vincularse a un presupuesto (petición de Gabriel 2026-09-15) — el resto de caminos
 //      de aceptación son inmediatos (VisitaForm.tsx, funnelTracking.ts), este es el único que
@@ -23,6 +24,7 @@ import { createClient, type SupabaseClient } from 'jsr:@supabase/supabase-js@2';
 import { CV_VEHICULO_DEFECTO, CUENTA_KILOMETRICO, calcularIndemnizacionKm } from '../_shared/baremoKilometrico.ts';
 import { esLlamadaAutorizada } from '../_shared/autorizacion.ts';
 import { gmailFetch, obtenerTokenGmail } from '../_shared/gmail.ts';
+import { cancelarFirmaPendiente } from '../_shared/documenso.ts';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': 'https://ordonezrenov.com',
@@ -236,6 +238,18 @@ async function rechazarPresupuestosCaducados(supabase: SupabaseClient): Promise<
     if (errorEvento) console.error(`rechazarPresupuestosCaducados: no se pudo insertar documento_eventos de ${id}:`, errorEvento.message);
     const { error: errorFunnel } = await supabase.from('funnel_eventos').insert({ etapa: 'presupuesto_rechazado', presupuesto_id: id });
     if (errorFunnel && errorFunnel.code !== '23505') console.error(`rechazarPresupuestosCaducados: no se pudo insertar funnel_eventos de ${id}:`, errorFunnel.message);
+    // Caducado = rechazado: su enlace de firma se cancela para que el cliente no firme un precio ya
+    // vencido (2026-12-10). Si falla, el rechazo se queda igual y se anota para revisarlo a mano.
+    const cancelacion = await cancelarFirmaPendiente(supabase, id, 'Presupuesto caducado sin respuesta');
+    if (cancelacion.error) {
+      console.error(`rechazarPresupuestosCaducados: no se pudo cancelar la firma de ${id}:`, cancelacion.error);
+      const { error: errorAviso } = await supabase.from('documento_eventos').insert({
+        documento_tipo: 'presupuesto',
+        documento_id: id,
+        evento: `No se pudo cancelar el enlace de firma en Documenso: ${cancelacion.error}. Cancélalo a mano.`,
+      });
+      if (errorAviso) console.error('rechazarPresupuestosCaducados: no se pudo anotar el aviso:', errorAviso.message);
+    }
   }
 
   return idsRechazados.length;

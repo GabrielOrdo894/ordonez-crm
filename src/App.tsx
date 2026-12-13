@@ -66,6 +66,7 @@ const BancoPage = lazy(() => import('./modules/contabilidad/BancoPage'));
 const LibroDiarioPage = lazy(() => import('./modules/contabilidad/LibroDiarioPage'));
 const LibroMayorPage = lazy(() => import('./modules/contabilidad/LibroMayorPage'));
 const OperacionesDiversasPage = lazy(() => import('./modules/contabilidad/OperacionesDiversasPage'));
+const CierreMensualPage = lazy(() => import('./modules/contabilidad/CierreMensualPage'));
 const FiscalidadPage = lazy(() => import('./modules/fiscalidad/FiscalidadPage'));
 const ConfiguracionPage = lazy(() => import('./modules/configuracion/ConfiguracionPage'));
 const ConstructorPlantillasPage = lazy(
@@ -178,7 +179,7 @@ export default function App() {
           <Route element={<AppLayout />}>
             <Route path="/" element={<InicioSegunDispositivo />} />
             <Route path="/visitas" element={<VisitasPage />} />
-            <Route path="/solicitudes" element={<Navigate to="/solicitudes/entrantes" replace />} />
+            <Route path="/solicitudes" element={<Navigate to="/solicitudes/hoy" replace />} />
             <Route path="/solicitudes/:tab" element={<SolicitudesPage />} />
             <Route path="/calendario" element={<CalendarioPage />} />
             <Route path="/visitas/:id" element={<VisitaDetallePage />} />
@@ -202,6 +203,7 @@ export default function App() {
             <Route path="/contabilidad/diario" element={<LibroDiarioPage />} />
             <Route path="/contabilidad/mayor" element={<LibroMayorPage />} />
             <Route path="/contabilidad/operaciones" element={<OperacionesDiversasPage />} />
+            <Route path="/contabilidad/cierre-mensual" element={<CierreMensualPage />} />
             <Route path="/fiscalidad" element={<Navigate to="/fiscalidad/dashboard" replace />} />
             <Route path="/fiscalidad/:tab" element={<FiscalidadPage />} />
             <Route path="/dashboard" element={<DashboardHubPage />} />

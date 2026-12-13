@@ -14,6 +14,9 @@ import { porcentajeIva, euroEntero, esServicioSegunCuenta } from '../finanzas/iv
 import { limitesEjercicio } from '../fiscalidad/calculos';
 import { formatearPrecio, formatearPrecioEntero } from '../finanzas/lineas';
 import { hoyLocalIso, isoLocal, sumarDiasIso } from '../../lib/fechas';
+import { Modal } from '../../components/ui/Modal';
+import { etiquetaCuenta, registrarOperacionDiversa, type LineaOperacion } from '../../lib/asientosContables';
+import { cargarMovimientosTvaMes, conceptoLiquidacionTva, construirLiquidacionTva, liquidacionTvaRegistrada } from '../../lib/liquidacionTva';
 
 // La sociedad empezó a operar como tal en julio de 2026 — no hay TVA que declarar antes.
 const INICIO_SOCIEDAD_MES = limitesEjercicio(2026).inicio.slice(0, 7);
@@ -339,6 +342,53 @@ export default function AsistenteIvaPage() {
     },
     onError: (error) => toast.error(error.message),
   });
+
+  // Al declarar se propone el asiento de liquidación con los importes de esta CA3; el usuario lo
+  // confirma (o declara sin él). Nunca se registra en silencio.
+  const [propuesta, setPropuesta] = useState<{ lineas: LineaOperacion[]; redondeo: number } | null>(null);
+  const [preparandoLiquidacion, setPreparandoLiquidacion] = useState(false);
+  const [registrandoLiquidacion, setRegistrandoLiquidacion] = useState(false);
+
+  const pulsarDeclarar = async () => {
+    if (estadoMesActivo === 'declarado') {
+      marcarDeclaradaMutation.mutate(false);
+      return;
+    }
+    setPreparandoLiquidacion(true);
+    try {
+      if (await liquidacionTvaRegistrada(mesISO)) {
+        marcarDeclaradaMutation.mutate(true);
+        return;
+      }
+      const linea = (filas: Fila[], l: string) => filas.find((f) => f.linea === l)?.taxe ?? 0;
+      setPropuesta(
+        construirLiquidacionTva(await cargarMovimientosTvaMes(inicioMes, finMes), {
+          linea22: linea(datos.tvaDeductible, '22'),
+          linea27: linea(datos.credito, '27'),
+          linea28: linea(datos.pagar, '28'),
+        }),
+      );
+    } catch (error) {
+      toast.error((error as Error).message);
+    } finally {
+      setPreparandoLiquidacion(false);
+    }
+  };
+
+  const registrarLiquidacionYDeclarar = async () => {
+    if (!propuesta) return;
+    setRegistrandoLiquidacion(true);
+    try {
+      await registrarOperacionDiversa(propuesta.lineas, conceptoLiquidacionTva(mesISO), hoyLocalIso());
+      queryClient.invalidateQueries({ queryKey: ['asientos_contables'] });
+      setPropuesta(null);
+      marcarDeclaradaMutation.mutate(true);
+    } catch (error) {
+      toast.error(`No se ha registrado la liquidación: ${(error as Error).message}`);
+    } finally {
+      setRegistrandoLiquidacion(false);
+    }
+  };
 
   const mesesTarjetas = useMemo(() => {
     return generarUltimosMeses(hoy, 12)
@@ -770,8 +820,8 @@ export default function AsistenteIvaPage() {
               <Button
                 size="sm"
                 variant={estadoMesActivo === 'declarado' ? 'secondary' : 'primary'}
-                onClick={() => marcarDeclaradaMutation.mutate(estadoMesActivo !== 'declarado')}
-                disabled={marcarDeclaradaMutation.isPending || cargando || errorCarga}
+                onClick={pulsarDeclarar}
+                disabled={marcarDeclaradaMutation.isPending || preparandoLiquidacion || cargando || errorCarga}
               >
                 {estadoMesActivo === 'declarado' ? 'Desmarcar como declarada' : 'Marcar como declarada'}
               </Button>
@@ -821,6 +871,66 @@ export default function AsistenteIvaPage() {
           </div>
         </div>
       )}
+
+      <Modal
+        open={propuesta !== null}
+        onClose={() => setPropuesta(null)}
+        title={`Asiento de liquidación — ${MESES[mes - 1]} ${anio}`}
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setPropuesta(null)} disabled={registrandoLiquidacion}>
+              Cancelar
+            </Button>
+            <Button
+              variant="secondary"
+              onClick={() => {
+                setPropuesta(null);
+                marcarDeclaradaMutation.mutate(true);
+              }}
+              disabled={registrandoLiquidacion}
+            >
+              Declarar sin asiento
+            </Button>
+            <Button onClick={registrarLiquidacionYDeclarar} disabled={registrandoLiquidacion || (propuesta?.lineas.length ?? 0) < 2}>
+              {registrandoLiquidacion ? 'Registrando...' : 'Registrar asiento y declarar'}
+            </Button>
+          </>
+        }
+      >
+        {propuesta && (
+          <div className="space-y-3 text-sm">
+            <p className="text-gray-600">
+              Operación diversa con fecha de hoy, «{conceptoLiquidacionTva(mesISO)}». Las cuentas de TVA se saldan por su
+              importe en el libro de este mes; la TVA a pagar (44551) y el crédito (44567) van con los importes de la CA3 en
+              euros enteros. La diferencia de redondeo va a 658 o 758.
+            </p>
+            <table className="w-full border-collapse text-sm">
+              <thead>
+                <tr className="text-xs text-gray-400">
+                  <th className="text-left py-1 font-medium">Cuenta</th>
+                  <th className="text-right py-1 font-medium w-28">Debe</th>
+                  <th className="text-right py-1 font-medium w-28">Haber</th>
+                </tr>
+              </thead>
+              <tbody>
+                {propuesta.lineas.map((l, i) => (
+                  <tr key={i} className="border-t border-gray-100">
+                    <td className="py-1.5 text-gray-700">{etiquetaCuenta(l.cuenta)}</td>
+                    <td className="py-1.5 text-right">{l.debe > 0 ? fmt(l.debe) : '—'}</td>
+                    <td className="py-1.5 text-right">{l.haber > 0 ? fmt(l.haber) : '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {Math.abs(propuesta.redondeo) > 2 && (
+              <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-sm px-2 py-1">
+                La diferencia entre el libro y la CA3 es de {fmt(propuesta.redondeo)}: es demasiado para ser redondeo. Revisa
+                el libro de este mes antes de registrar el asiento.
+              </p>
+            )}
+          </div>
+        )}
+      </Modal>
     </div>
   );
 }

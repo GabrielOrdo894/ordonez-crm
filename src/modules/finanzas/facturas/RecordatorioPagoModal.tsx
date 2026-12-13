@@ -1,5 +1,10 @@
 import { Textarea } from '../../../components/ui/Textarea';
 import { useEffect, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { supabase } from '../../../lib/supabase';
+import { registrarEvento } from '../../../lib/eventos';
+import { useAuth } from '../../../hooks/useAuth';
+import { useToast } from '../../../hooks/useToast';
 import { Modal } from '../../../components/ui/Modal';
 import { Button } from '../../../components/ui/Button';
 import { cargarEntidad } from '../../../lib/pdfEmpresa';
@@ -15,7 +20,19 @@ function primerNombre(nombreCompleto: string) {
   return nombreCompleto.trim().split(/\s+/)[0] ?? nombreCompleto;
 }
 
+type Canal = 'whatsapp' | 'email' | 'email_whatsapp';
+
+const TEXTO_CANAL: Record<Canal, string> = {
+  whatsapp: 'WhatsApp',
+  email: 'email',
+  email_whatsapp: 'email y WhatsApp',
+};
+
 export function RecordatorioPagoModal({ factura, onClose }: RecordatorioPagoModalProps) {
+  const { user } = useAuth();
+  const toast = useToast();
+  const queryClient = useQueryClient();
+  const nombreUsuarioActual = (user?.user_metadata?.nombre as string) || user?.email || 'Sistema';
   const [cargando, setCargando] = useState(true);
   const [mensaje, setMensaje] = useState('');
   const [asunto, setAsunto] = useState('');
@@ -66,17 +83,57 @@ export function RecordatorioPagoModal({ factura, onClose }: RecordatorioPagoModa
   const { totalConIva } = calcularTotales(factura.lineas);
   const pendiente = totalConIva - (factura.monto_pagado ?? 0);
 
-  const enviarWhatsapp = () => {
+  // Recordatorio manual registrado (2026-12-10): queda en recordatorios_pago (origen 'manual') y en
+  // los eventos de la factura, y recordatorio-pago-automatico no manda otro ese mismo día. Si el
+  // registro falla, el mensaje se abre igual y se avisa.
+  const registrar = async (canal: Canal) => {
+    const { error } = await supabase.from('recordatorios_pago').insert({
+      factura_id: factura.id,
+      origen: 'manual',
+      paso: null,
+      canal,
+      estado: 'enviado',
+      enviado_en: new Date().toISOString(),
+      email: canal === 'whatsapp' ? null : email || null,
+      importe_pendiente: Math.round(pendiente * 100) / 100,
+      creado_por: nombreUsuarioActual,
+    });
+    if (error) {
+      toast.warning(`Mensaje abierto, pero no se pudo registrar el recordatorio: ${error.message}`);
+      return;
+    }
+    await registrarEvento(
+      'factura',
+      factura.id,
+      `Recordatorio de pago manual por ${TEXTO_CANAL[canal]} (pendiente ${formatearPrecio(pendiente)}) — ${nombreUsuarioActual}`,
+    );
+    queryClient.invalidateQueries({ queryKey: ['recordatorios_pago'] });
+    queryClient.invalidateQueries({ queryKey: ['documento_eventos', 'factura', factura.id] });
+    toast.success('Recordatorio registrado en la factura');
+  };
+
+  const abrirWhatsapp = () => {
     window.open(`https://wa.me/${telefono}?text=${encodeURIComponent(mensaje)}`, '_blank');
   };
 
-  const enviarEmail = () => {
+  const abrirEmail = () => {
     window.location.href = `mailto:${email}?subject=${encodeURIComponent(asunto)}&body=${encodeURIComponent(mensaje)}`;
   };
 
+  const enviarWhatsapp = () => {
+    abrirWhatsapp();
+    void registrar('whatsapp');
+  };
+
+  const enviarEmail = () => {
+    abrirEmail();
+    void registrar('email');
+  };
+
   const enviarAmbos = () => {
-    enviarWhatsapp();
-    setTimeout(enviarEmail, 300);
+    abrirWhatsapp();
+    setTimeout(abrirEmail, 300);
+    void registrar('email_whatsapp');
   };
 
   return (

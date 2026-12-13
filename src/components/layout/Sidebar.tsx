@@ -10,6 +10,10 @@ import {
   Reply,
   AlertCircle,
   PenLine,
+  CalendarCheck,
+  Send,
+  Bot,
+  Globe,
   Calendar,
   Users,
   GitBranch,
@@ -72,10 +76,14 @@ const SOLICITUDES_SECTION: NavSection = {
   title: 'Solicitudes',
   icon: Inbox,
   items: [
+    { to: '/solicitudes/hoy', label: 'Hoy', icon: CalendarCheck },
     { to: '/solicitudes/entrantes', label: 'Solicitud de presupuesto', icon: Inbox },
+    { to: '/solicitudes/seguimiento', label: 'Seguimiento', icon: Send },
     { to: '/solicitudes/pendientes', label: 'Pendientes de enviar', icon: Reply },
     { to: '/solicitudes/avisos', label: 'Avisos', icon: AlertCircle },
     { to: '/solicitudes/manual', label: 'Entrada manual', icon: PenLine },
+    { to: '/solicitudes/asistente', label: 'Asistente web', icon: Bot },
+    { to: '/solicitudes/webs', label: 'Webs filiales', icon: Globe },
   ],
 };
 const CLIENTES_SECTION: NavSection = {
@@ -109,6 +117,7 @@ const CONTABILIDAD_SECTION: NavSection = {
     { to: '/contabilidad/diario', label: 'Libro diario (Francia)', icon: NotebookPen },
     { to: '/contabilidad/mayor', label: 'Libro mayor (Francia)', icon: Rows3 },
     { to: '/contabilidad/operaciones', label: 'Operaciones diversas (Francia)', icon: Scale },
+    { to: '/contabilidad/cierre-mensual', label: 'Cierre mensual (Francia)', icon: CalendarClock },
   ],
 };
 const FISCALIDAD_SECTION: NavSection = {

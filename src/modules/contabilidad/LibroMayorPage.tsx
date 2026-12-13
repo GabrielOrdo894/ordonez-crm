@@ -11,6 +11,13 @@ import { limitesEjercicio } from '../fiscalidad/calculos';
 import { useGastosSinClasificar } from './useGastosSinClasificar';
 import { useAsientosContables } from './useAsientosContables';
 import { formatearPrecio } from '../finanzas/lineas';
+import { ArrowLeft, FileDown } from 'lucide-react';
+import { Button } from '../../components/ui/Button';
+import { useToast } from '../../hooks/useToast';
+import { fechaVisitaCorta } from '../../lib/fechas';
+import { conAvisoDescarga } from '../../lib/conAvisoDescarga';
+import { construirGranLibro } from '../../lib/granLibro';
+import { generarPdfGranLibro } from '../../lib/generarPdfGranLibro';
 
 const PRIMER_EJERCICIO = 2026;
 
@@ -45,9 +52,25 @@ function importeComaDecimal(n: number): string {
   return n.toFixed(2).replace('.', ',');
 }
 
+type FilaCsvGranLibro = { cuenta: string; fecha: string; diario: string; numero: string; concepto: string; debe: number; haber: number; saldo: number };
+
+const COLUMNAS_CSV_GRAN_LIBRO = [
+  { key: 'cuenta', label: 'Cuenta', valor: (f: FilaCsvGranLibro) => etiquetaCuenta(f.cuenta) },
+  { key: 'fecha', label: 'Fecha' },
+  { key: 'diario', label: 'Diario' },
+  { key: 'numero', label: 'Nº escritura' },
+  { key: 'concepto', label: 'Concepto' },
+  { key: 'debe', label: 'Debe', valor: (f: FilaCsvGranLibro) => importeComaDecimal(f.debe) },
+  { key: 'haber', label: 'Haber', valor: (f: FilaCsvGranLibro) => importeComaDecimal(f.haber) },
+  { key: 'saldo', label: 'Saldo', valor: (f: FilaCsvGranLibro) => importeComaDecimal(f.saldo) },
+];
+
 export default function LibroMayorPage() {
+  const toast = useToast();
   const sinClasificar = useGastosSinClasificar();
   const [anio, setAnio] = useState(new Date().getFullYear());
+  const [cuentaAbierta, setCuentaAbierta] = useState<string | null>(null);
+  const [generandoPdf, setGenerandoPdf] = useState(false);
   const ejercicio = limitesEjercicio(anio);
 
   const { data: asientos, isLoading } = useAsientosContables();
@@ -92,6 +115,102 @@ export default function LibroMayorPage() {
       .sort((a, b) => a.cuenta.localeCompare(b.cuenta));
   }, [asientos, ejercicio.inicio, ejercicio.fin]);
 
+  // Gran libro: movimientos por cuenta con report à nouveau y saldo acumulado.
+  const granLibro = useMemo(
+    () => construirGranLibro(asientos ?? [], { inicio: ejercicio.inicio, fin: ejercicio.fin }),
+    [asientos, ejercicio.inicio, ejercicio.fin],
+  );
+  const detalle = cuentaAbierta ? granLibro.find((g) => g.cuenta === cuentaAbierta) : undefined;
+  const filasCsvGranLibro = useMemo(
+    () =>
+      granLibro.flatMap((g) => [
+        ...(g.aNouveau !== 0
+          ? [{ cuenta: g.cuenta, fecha: ejercicio.inicio, diario: 'AN', numero: '', concepto: 'Report à nouveau', debe: Math.max(0, g.aNouveau), haber: Math.max(0, -g.aNouveau), saldo: g.aNouveau }]
+          : []),
+        ...g.movimientos.map((m) => ({ cuenta: g.cuenta, ...m })),
+      ]),
+    [granLibro, ejercicio.inicio],
+  );
+
+  const descargarPdfGranLibro = async () => {
+    setGenerandoPdf(true);
+    try {
+      await conAvisoDescarga(() => generarPdfGranLibro(ejercicio, granLibro), toast);
+    } catch (error) {
+      toast.error((error as Error).message);
+    } finally {
+      setGenerandoPdf(false);
+    }
+  };
+
+  if (detalle) {
+    return (
+      <div>
+        <div className="mb-4 flex items-center gap-2 flex-wrap">
+          <Button size="sm" variant="secondary" onClick={() => setCuentaAbierta(null)}>
+            <ArrowLeft size={14} className="inline mr-1 -mt-0.5" />
+            Libro mayor
+          </Button>
+          <h1 className="text-lg font-semibold text-gray-900">
+            {etiquetaCuenta(detalle.cuenta)} — ejercicio {anio}
+          </h1>
+          <div className="ml-auto">
+            <BotonExportar
+              nombreArchivo={`gran_libro_${detalle.cuenta}_${anio}.csv`}
+              filas={filasCsvGranLibro.filter((f) => f.cuenta === detalle.cuenta)}
+              columnas={COLUMNAS_CSV_GRAN_LIBRO}
+            />
+          </div>
+        </div>
+        <div className="bg-surface border border-gray-200 rounded-sm overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="bg-brand text-white text-xs uppercase tracking-wide">
+                <th className="text-left px-3 py-2">Fecha</th>
+                <th className="text-left px-3 py-2">Diario</th>
+                <th className="text-left px-3 py-2">Nº</th>
+                <th className="text-left px-3 py-2">Concepto</th>
+                <th className="text-right px-3 py-2">Debe</th>
+                <th className="text-right px-3 py-2">Haber</th>
+                <th className="text-right px-3 py-2">Saldo</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr className="bg-gray-50 font-medium">
+                <td className="px-3 py-1.5">{fechaVisitaCorta(ejercicio.inicio)}</td>
+                <td className="px-3 py-1.5">AN</td>
+                <td className="px-3 py-1.5"></td>
+                <td className="px-3 py-1.5">Report à nouveau</td>
+                <td className="px-3 py-1.5 text-right">{detalle.aNouveau > 0 ? formatearPrecio(detalle.aNouveau) : '—'}</td>
+                <td className="px-3 py-1.5 text-right">{detalle.aNouveau < 0 ? formatearPrecio(-detalle.aNouveau) : '—'}</td>
+                <td className="px-3 py-1.5 text-right">{formatearPrecio(detalle.aNouveau)}</td>
+              </tr>
+              {detalle.movimientos.map((m, i) => (
+                <tr key={i} className="border-t border-gray-100 odd:bg-gray-50 hover:bg-brand-light">
+                  <td className="px-3 py-1.5 whitespace-nowrap">{fechaVisitaCorta(m.fecha)}</td>
+                  <td className="px-3 py-1.5">{m.diario}</td>
+                  <td className="px-3 py-1.5 whitespace-nowrap">{m.numero}</td>
+                  <td className="px-3 py-1.5">{m.concepto}</td>
+                  <td className="px-3 py-1.5 text-right">{m.debe > 0 ? formatearPrecio(m.debe) : '—'}</td>
+                  <td className="px-3 py-1.5 text-right">{m.haber > 0 ? formatearPrecio(m.haber) : '—'}</td>
+                  <td className="px-3 py-1.5 text-right">{formatearPrecio(m.saldo)}</td>
+                </tr>
+              ))}
+              <tr className="border-t border-gray-200 font-semibold">
+                <td className="px-3 py-2" colSpan={4}>
+                  Total del ejercicio
+                </td>
+                <td className="px-3 py-2 text-right">{formatearPrecio(detalle.totalDebe)}</td>
+                <td className="px-3 py-2 text-right">{formatearPrecio(detalle.totalHaber)}</td>
+                <td className="px-3 py-2 text-right">{formatearPrecio(detalle.saldoFinal)}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div>
       <div className="mb-4 flex items-start justify-between gap-2 flex-wrap">
@@ -101,7 +220,7 @@ export default function LibroMayorPage() {
             <InfoTooltip>
               Asientos del libro diario agrupados por cuenta PCG, con saldo (debe − haber). Cuentas de gasto/venta:
               saldo positivo = gasto/venta acumulado. Cuenta 512 (banco): saldo = caja aproximada de la actividad de
-              Francia registrada aquí.
+              Francia registrada aquí. Pulsa una cuenta para ver sus movimientos del ejercicio (gran libro).
             </InfoTooltip>
           </h1>
         </div>
@@ -115,6 +234,11 @@ export default function LibroMayorPage() {
             onChange={(e) => setAnio(Number(e.target.value))}
             className="w-36"
           />
+          <Button size="sm" variant="secondary" onClick={descargarPdfGranLibro} disabled={generandoPdf || isLoading || granLibro.length === 0}>
+            <FileDown size={14} className="inline mr-1.5 -mt-0.5" />
+            {generandoPdf ? 'Generando...' : 'Gran libro (PDF)'}
+          </Button>
+          <BotonExportar label="Gran libro (CSV)" nombreArchivo={`gran_libro_${anio}.csv`} filas={filasCsvGranLibro} columnas={COLUMNAS_CSV_GRAN_LIBRO} />
           <BotonExportar
             nombreArchivo={`libro_mayor_${anio}.csv`}
             filas={cuentas}
@@ -162,6 +286,7 @@ export default function LibroMayorPage() {
         <Table
           loading={isLoading}
           data={cuentas}
+          onRowClick={(c) => setCuentaAbierta(c.cuenta)}
           emptyMessage="Sin movimientos todavía (se generan al crear facturas y gastos de Francia)"
           columns={[
             { key: 'cuenta', label: 'Cuenta', render: (c) => etiquetaCuenta(c.cuenta) },

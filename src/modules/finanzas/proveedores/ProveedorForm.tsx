@@ -8,7 +8,7 @@ import { Input } from '../../../components/ui/Input';
 import { Select } from '../../../components/ui/Select';
 import { Button } from '../../../components/ui/Button';
 import type { Proveedor, NuevoProveedor } from './types';
-import { buscarEmpresasFrancia, type EmpresaFrancia } from './empresasFrancia';
+import { buscarEmpresasFrancia, tvaIntracomDesdeSiren, type EmpresaFrancia } from './empresasFrancia';
 import { MapsAutocomplete } from '../../google/MapsAutocomplete';
 import { GRUPOS_CATEGORIA, cuentaLabel } from '../gastos/categorias';
 import { sugerirCuentaHabitual, type GastoParaCuentaHabitual } from './cuentaHabitual';
@@ -135,6 +135,8 @@ export function ProveedorForm({ open, onClose, proveedor, onCreado, variante = '
       ...f,
       razon_social: empresa.nombre || f.razon_social,
       identificador: empresa.siret || f.identificador,
+      // TVA calculada desde el SIREN (2026-12-10); se puede corregir a mano.
+      identificador_extra: tvaIntracomDesdeSiren(empresa.siren || empresa.siret) ?? f.identificador_extra,
       direccion: empresa.direccion || f.direccion,
     }));
     setSugerencias([]);
@@ -181,6 +183,7 @@ export function ProveedorForm({ open, onClose, proveedor, onCreado, variante = '
       const { data: existentes, error } = await supabase
         .from('proveedores')
         .select('id')
+        .is('eliminado_en', null)
         .ilike('razon_social', form.razon_social.trim());
       if (error) {
         toast.error(error.message);
@@ -258,7 +261,7 @@ export function ProveedorForm({ open, onClose, proveedor, onCreado, variante = '
           label="TVA"
           value={form.identificador_extra}
           onChange={(e) => setForm((f) => ({ ...f, identificador_extra: e.target.value }))}
-          hint="La API de empresas francesas no da el número de TVA — se rellena a mano"
+          hint="Se calcula desde el SIREN al elegir la empresa en el buscador; compruébalo si no está sujeta a TVA"
         />
       )}
       <div className="sm:col-span-2">

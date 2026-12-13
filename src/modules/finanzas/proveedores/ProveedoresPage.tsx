@@ -6,6 +6,7 @@ import JSZip from 'jszip';
 import { mensajeError } from '../../../lib/mensajeError';
 import { supabase } from '../../../lib/supabase';
 import { useToast } from '../../../hooks/useToast';
+import { useAuth } from '../../../hooks/useAuth';
 import { useConfirmar } from '../../../hooks/useConfirm';
 import { useSeleccionMultiple } from '../../../hooks/useSeleccionMultiple';
 import { Table } from '../../../components/ui/Table';
@@ -30,6 +31,8 @@ const PAISES_FILTRO = [
 
 export default function ProveedoresPage() {
   const toast = useToast();
+  const { user } = useAuth();
+  const nombreUsuarioActual = (user?.user_metadata?.nombre as string) || user?.email || 'Sistema';
   const confirmar = useConfirmar();
   const queryClient = useQueryClient();
   const [busqueda, setBusqueda] = useState('');
@@ -46,32 +49,49 @@ export default function ProveedoresPage() {
   const { data: proveedores, isLoading } = useQuery({
     queryKey: ['proveedores'],
     queryFn: async () => {
-      const { data, error } = await supabase.from('proveedores').select('*').order('created_at', { ascending: false });
+      const { data, error } = await supabase
+        .from('proveedores')
+        .select('*')
+        .is('eliminado_en', null)
+        .order('created_at', { ascending: false });
       if (error) throw error;
       return data as Proveedor[];
     },
   });
 
+  // Papelera en vez de borrado definitivo (2026-12-10): se restaura o se purga desde /papelera.
+  const moverAPapelera = async (ids: string[]) => {
+    const { error } = await supabase
+      .from('proveedores')
+      .update({ eliminado_en: new Date().toISOString(), eliminado_por: nombreUsuarioActual })
+      .in('id', ids);
+    if (error) throw error;
+  };
+
+  // Gastos vinculados a unos proveedores (también en el borrado masivo, 2026-12-10).
+  const contarGastosVinculados = async (ids: string[]): Promise<number> => {
+    const { count, error } = await supabase
+      .from('gastos')
+      .select('id', { count: 'exact', head: true })
+      .in('proveedor_id', ids);
+    if (error) throw error;
+    return count ?? 0;
+  };
+
   const eliminarMutation = useMutation({
-    mutationFn: async (id: string) => {
-      const { error } = await supabase.from('proveedores').delete().eq('id', id);
-      if (error) throw error;
-    },
+    mutationFn: (id: string) => moverAPapelera([id]),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['proveedores'] });
-      toast.success('Proveedor eliminado');
+      toast.success('Proveedor movido a la papelera');
     },
     onError: (error) => toast.error(error.message),
   });
 
   const eliminarVariosMutation = useMutation({
-    mutationFn: async (ids: (string | number)[]) => {
-      const { error } = await supabase.from('proveedores').delete().in('id', ids as string[]);
-      if (error) throw error;
-    },
+    mutationFn: (ids: (string | number)[]) => moverAPapelera(ids as string[]),
     onSuccess: (_data, ids) => {
       queryClient.invalidateQueries({ queryKey: ['proveedores'] });
-      toast.success(`${ids.length} proveedor(es) eliminado(s)`);
+      toast.success(`${ids.length} proveedor(es) movido(s) a la papelera`);
       limpiar();
     },
     onError: (error) => toast.error(error.message),
@@ -105,20 +125,34 @@ export default function ProveedoresPage() {
     ];
   }, [proveedores]);
 
+  const avisoGastos = (count: number) =>
+    count
+      ? ` Tiene${count > 1 ? 'n' : ''} ${count} gasto(s) vinculado(s): siguen igual, pero el proveedor deja de salir en el selector de gastos hasta que lo restaures.`
+      : '';
+
   const handleEliminar = async (p: Proveedor) => {
-    const { count, error } = await supabase
-      .from('gastos')
-      .select('id', { count: 'exact', head: true })
-      .eq('proveedor_id', p.id);
-    if (error) {
-      toast.error(error.message);
+    let count: number;
+    try {
+      count = await contarGastosVinculados([p.id]);
+    } catch (error) {
+      toast.error((error as Error).message);
       return;
     }
-    const aviso = count
-      ? ` Tiene ${count} gasto(s) vinculado(s) — no se borrarán, pero dejarán de mostrar el nombre del proveedor.`
-      : '';
-    if (!(await confirmar(`¿Eliminar el proveedor "${p.razon_social ?? ''}"?${aviso}`))) return;
+    if (!(await confirmar(`¿Mover el proveedor "${p.razon_social ?? ''}" a la Papelera?${avisoGastos(count)}`))) return;
     eliminarMutation.mutate(p.id);
+  };
+
+  const handleEliminarVarios = async () => {
+    const ids = Array.from(seleccion) as string[];
+    let count: number;
+    try {
+      count = await contarGastosVinculados(ids);
+    } catch (error) {
+      toast.error((error as Error).message);
+      return;
+    }
+    if (!(await confirmar(`¿Mover ${ids.length} proveedor(es) a la Papelera?${avisoGastos(count)}`))) return;
+    eliminarVariosMutation.mutate(ids);
   };
 
   const abrirZip = () => {
@@ -218,10 +252,7 @@ export default function ProveedoresPage() {
           {
             label: 'Eliminar',
             variant: 'danger',
-            onClick: async () => {
-              if (!(await confirmar(`¿Eliminar ${seleccion.size} proveedor(es)?`))) return;
-              eliminarVariosMutation.mutate(Array.from(seleccion));
-            },
+            onClick: handleEliminarVarios,
             disabled: eliminarVariosMutation.isPending,
           },
         ]}

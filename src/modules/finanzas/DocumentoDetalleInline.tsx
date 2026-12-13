@@ -11,7 +11,9 @@ import {
   Eye,
   AlertTriangle,
   MessageCircle,
+  Mail,
 } from 'lucide-react';
+import { prepararEmailDocumento } from '../../lib/prepararEmail';
 import { congelarTerminosCondiciones } from '../../lib/terminos';
 import { supabase } from '../../lib/supabase';
 import { camposContactoFaltantes } from '../../lib/datosContacto';
@@ -34,8 +36,13 @@ import {
   generarPdfPresupuestoTraducido,
   verPdfPresupuestoTraducido,
 } from '../../lib/generarPdfPresupuesto';
-import { generarPdfFactura } from '../../lib/generarPdfFactura';
-import { enviarPresupuestoAFirmar, descargarDocumentoFirmado } from '../../lib/documenso';
+import { descargarPdfFactura } from '../../lib/pdfFacturaCongelado';
+import {
+  enviarPresupuestoAFirmar,
+  descargarDocumentoFirmado,
+  cancelarFirmasPendientes,
+  tieneFirmaPendiente,
+} from '../../lib/documenso';
 import { conAvisoDescarga } from '../../lib/conAvisoDescarga';
 import { compartirPresupuestoConRicardo } from '../../lib/compartirWhatsapp';
 import { mensajeError } from '../../lib/mensajeError';
@@ -57,6 +64,7 @@ import type { VersionPresupuesto } from './presupuestos/types';
 import { FacturaPreview } from './facturas/FacturaPreview';
 import { FacturaForm } from './facturas/FacturaForm';
 import { RegistrarPagoModal } from './facturas/RegistrarPagoModal';
+import { RecordatorioPagoModal } from './facturas/RecordatorioPagoModal';
 import { motivoNoPapeleraFactura, type Factura } from './facturas/types';
 import {
   estadoCobroPresupuesto,
@@ -113,6 +121,7 @@ export function DocumentoDetalleInline({
     fecha: string;
   } | null>(null);
   const [registrandoPago, setRegistrandoPago] = useState(false);
+  const [recordandoPago, setRecordandoPago] = useState(false);
   const [clienteAbierto, setClienteAbierto] = useState(false);
   // Versiones (2026-12-12): versión elegida en los chips (solo lectura) y propuesta que se está editando.
   const [versionVista, setVersionVista] = useState<string | null>(null);
@@ -388,6 +397,15 @@ export function DocumentoDetalleInline({
     return clientes.find((c) => normalizarTelefono(c.telefono) === tel) ?? null;
   }, [clientes, doc?.cliente_tel]);
 
+  // Rechazar o mandar a la papelera cancela el enlace de firma pendiente (2026-12-10); si Documenso
+  // falla, se avisa sin deshacer el cambio.
+  const avisarCancelacionFirma = (avisos: string[]) => {
+    if (avisos.length > 0)
+      toast.warning(
+        `No se pudo cancelar el enlace de firma en Documenso (cancélalo a mano): ${avisos.join(' · ')}`,
+      );
+  };
+
   const eliminarMutation = useMutation({
     mutationFn: async () => {
       const tabla = tipo === 'presupuesto' ? 'presupuestos' : 'facturas';
@@ -407,8 +425,11 @@ export function DocumentoDetalleInline({
         await rectificarAsientosFacturaSiHaceFalta({ id }, 'creacion');
         await rectificarAsientosFacturaSiHaceFalta({ id }, 'cobro');
       }
+      return tipo === 'presupuesto' && presupuesto
+        ? cancelarFirmasPendientes([presupuesto], 'Presupuesto eliminado en el CRM')
+        : [];
     },
-    onSuccess: () => {
+    onSuccess: (avisos) => {
       queryClient.invalidateQueries({
         queryKey: [tipo === 'presupuesto' ? 'presupuestos' : 'facturas'],
       });
@@ -418,6 +439,7 @@ export function DocumentoDetalleInline({
           ? 'Presupuesto movido a la papelera'
           : 'Factura movida a la papelera',
       );
+      avisarCancelacionFirma(avisos);
       onClose();
     },
     onError: (error) => toast.error(error.message),
@@ -446,11 +468,15 @@ export function DocumentoDetalleInline({
       }
       await registrarEvento('presupuesto', id, `Marcado como ${estado}`);
       await registrarEtapaPresupuestoConBackfill(estado, id);
+      return estado === 'Rechazado' && presupuesto
+        ? cancelarFirmasPendientes([presupuesto], 'Presupuesto rechazado')
+        : [];
     },
-    onSuccess: () => {
+    onSuccess: (avisos) => {
       invalidarPresupuesto(queryClient, id);
       refetchPresupuesto();
       toast.success('Estado actualizado');
+      avisarCancelacionFirma(avisos);
     },
     onError: (error) => {
       invalidarPresupuesto(queryClient, id);
@@ -647,12 +673,42 @@ export function DocumentoDetalleInline({
     }
   };
 
+  // «Preparar email» (2026-12-10): borrador en Gmail con el PDF adjunto; nunca envía nada.
+  const [preparandoEmail, setPreparandoEmail] = useState(false);
+  const handlePrepararEmail = async () => {
+    const email = (tipo === 'presupuesto' ? presupuesto?.cliente_email : factura?.cliente_email)?.trim();
+    if (!email) return toast.error('El cliente no tiene email en el CRM: añádelo antes de preparar el correo.');
+    setPreparandoEmail(true);
+    try {
+      const r =
+        tipo === 'presupuesto' && presupuesto
+          ? await prepararEmailDocumento({ tipo: 'presupuesto', presupuesto })
+          : await prepararEmailDocumento({ tipo: 'factura', factura: factura! });
+      toast.success(
+        `Borrador creado en Gmail para ${r.email}${r.avisoCuenta ? ' (con aviso de cambio de cuenta bancaria)' : ''}. Revísalo y envíalo desde Gmail.`,
+      );
+      if (r.avisos.length) toast.warning(`Borrador creado, pero no se registró todo: ${r.avisos.join(' · ')}`);
+      queryClient.invalidateQueries({ queryKey: ['documento_eventos', tipo, id] });
+      queryClient.invalidateQueries({ queryKey: ['notas_cliente'] });
+      queryClient.invalidateQueries({ queryKey: ['funnel_eventos'] });
+      if (tipo === 'factura') refetchFactura();
+    } catch (err) {
+      toast.error(mensajeError(err, 'No se pudo preparar el email'));
+    } finally {
+      setPreparandoEmail(false);
+    }
+  };
+
   const handleDescargarPdf = async () => {
     try {
       if (tipo === 'presupuesto' && presupuesto)
         await conAvisoDescarga(() => generarPdfPresupuesto(presupuesto), toast);
-      if (tipo === 'factura' && factura)
-        await conAvisoDescarga(() => generarPdfFactura(factura), toast);
+      if (tipo === 'factura' && factura) {
+        // PDF congelado al emitirse (2026-12-10): la primera vez se guarda el de ahora.
+        const aviso = await conAvisoDescarga(() => descargarPdfFactura(factura), toast);
+        if (aviso) toast.warning(`PDF descargado, pero no se pudo guardar como emitido: ${aviso}`);
+        refetchFactura();
+      }
     } catch (err) {
       toast.error(mensajeError(err, 'No se pudo generar el PDF'));
     }
@@ -661,7 +717,11 @@ export function DocumentoDetalleInline({
   const handleEliminar = async () => {
     if (
       !(await confirmar(
-        `¿Eliminar ${tipo === 'presupuesto' ? 'el presupuesto' : 'la factura'} ${doc?.numero ?? ''}? Se moverá a la Papelera.`,
+        `¿Eliminar ${tipo === 'presupuesto' ? 'el presupuesto' : 'la factura'} ${doc?.numero ?? ''}? Se moverá a la Papelera.${
+          tipo === 'presupuesto' && presupuesto && tieneFirmaPendiente(presupuesto)
+            ? ' Su enlace de firma pendiente se cancelará en Documenso.'
+            : ''
+        }`,
       ))
     )
       return;
@@ -925,6 +985,19 @@ export function DocumentoDetalleInline({
               Descargar PDF
             </span>
           </Button>
+          {doc?.numero && (
+            <Button
+              variant="secondary"
+              onClick={handlePrepararEmail}
+              disabled={preparandoEmail}
+              title="Crea un borrador en Gmail con el PDF adjunto (no envía nada)"
+            >
+              <span className="flex items-center gap-1.5">
+                <Mail size={14} />
+                {preparandoEmail ? 'Preparando…' : 'Preparar email'}
+              </span>
+            </Button>
+          )}
           {/* PDF firmado y certificado de firma de Documenso a la vista, no escondidos en el paso 7
               del formulario de edición (petición de Gabriel 2026-09-26). */}
           {tipo === 'presupuesto' && presupuesto?.firmado && (
@@ -1053,6 +1126,11 @@ export function DocumentoDetalleInline({
                             ? 'Ver pagos'
                             : 'Registrar pago',
                       onClick: () => setRegistrandoPago(true),
+                    },
+                    {
+                      label: 'Recordar pago (WhatsApp / email)',
+                      onClick: () => setRecordandoPago(true),
+                      oculto: factura.estado_cobro === 'Cobrada' || factura.tipo === 'rectificativa',
                     },
                     {
                       label: 'Anular todos los pagos',
@@ -1326,6 +1404,12 @@ export function DocumentoDetalleInline({
         open={clienteAbierto}
         onClose={() => setClienteAbierto(false)}
       />
+      {tipo === 'factura' && factura && (
+        <RecordatorioPagoModal
+          factura={recordandoPago ? factura : null}
+          onClose={() => setRecordandoPago(false)}
+        />
+      )}
       {tipo === 'factura' && factura && (
         <RegistrarPagoModal
           factura={registrandoPago ? (factura ?? null) : null}

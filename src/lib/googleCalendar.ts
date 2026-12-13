@@ -15,7 +15,9 @@ const CLIENT_ID = import.meta.env.VITE_GCAL_CLIENT_ID;
 // `refresh_token_gmail`, con fallback al `refresh_token` combinado antiguo mientras no se haya
 // reconectado Gmail por separado.
 const SCOPE_CALENDAR = 'https://www.googleapis.com/auth/calendar.events';
-const SCOPE_GMAIL = 'https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.send';
+// gmail.compose (2026-12-10): «Preparar email» crea borradores (drafts.create). Hay que reconectar Gmail.
+const SCOPE_GMAIL =
+  'https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.send https://www.googleapis.com/auth/gmail.compose';
 // Search Console (seguimiento de posiciones, 2026-12-10): solo lectura, token propio `refresh_token_gsc`.
 const SCOPE_SEARCH_CONSOLE = 'https://www.googleapis.com/auth/webmasters.readonly';
 

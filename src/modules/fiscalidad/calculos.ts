@@ -1,6 +1,41 @@
 import type { NuevaEcheance } from './types';
 
+export { tvaNetaPorMes, importeCa3Declarada, mesDeCa3 } from '../../../supabase/functions/_shared/estimacionFiscal';
+
 export type ConfigFn = (clave: string, porDefecto: number) => number;
+
+// fiscal_config por año (2026-12-10): los baremos (PASS, tramos de IS e IR, tipos TNS, PFU…) llevan
+// `anio`; las claves de calendario (días y meses de las échéances) van con `anio` null y valen para
+// todos. Para una clave se usa, por orden: la fila de ese año, la fila sin año, la del último año
+// anterior que la tenga y, si el año pedido es anterior a todos, la del primero. Si el año pedido es
+// POSTERIOR al último año cargado (p. ej. 2027 con solo los de 2026), `anioSinBaremos` lo dice para que
+// la pantalla y la campana avisen en vez de calcular en silencio con los del año anterior.
+export type FilaConfigFiscal = { clave: string; valor: number; fuente?: string | null; anio?: number | null };
+
+export function resolverConfigFiscal(filas: FilaConfigFiscal[], anio: number) {
+  const anios = [...new Set(filas.map((f) => f.anio).filter((a): a is number => a != null))].sort((a, b) => a - b);
+  const ultimo = anios.length ? anios[anios.length - 1] : null;
+  const anioSinBaremos = ultimo != null && anio > ultimo ? anio : null;
+  const anioBaremos = anios.filter((a) => a <= anio).pop() ?? anios[0] ?? null;
+  const porClave = new Map<string, FilaConfigFiscal[]>();
+  for (const f of filas) porClave.set(f.clave, [...(porClave.get(f.clave) ?? []), f]);
+  const fila = (clave: string) => {
+    const lista = porClave.get(clave);
+    if (!lista) return undefined;
+    return (
+      lista.find((f) => f.anio === anio) ??
+      lista.find((f) => f.anio == null) ??
+      [...lista].filter((f) => f.anio != null && f.anio < anio).sort((a, b) => (b.anio ?? 0) - (a.anio ?? 0))[0] ??
+      [...lista].sort((a, b) => (a.anio ?? 0) - (b.anio ?? 0))[0]
+    );
+  };
+  const config: ConfigFn = (clave, porDefecto) => {
+    const v = fila(clave)?.valor;
+    return v == null ? porDefecto : Number(v);
+  };
+  const fuente = (clave: string) => fila(clave)?.fuente || null;
+  return { config, fuente, anioBaremos, anioSinBaremos };
+}
 
 const MESES = [
   'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio',
@@ -69,7 +104,7 @@ export function calcularIS(beneficio: number, meses: number, config: ConfigFn) {
 // Los tipos «progresivos» de la maladie y las allocations familiales suben en línea recta entre los dos
 // extremos de cada tramo y se aplican a toda la assiette.
 export function cotisacionesSobreAssiette(assiette: number, config: ConfigFn) {
-  const pass = config('pass_2026', 48060);
+  const pass = config('pass', 48060);
   const lineal = (x: number, x0: number, x1: number, t0: number, t1: number) => t0 + ((t1 - t0) * (x - x0)) / (x1 - x0);
   let tauxMaladie = 0;
   if (assiette < 0.2 * pass) tauxMaladie = 0;
@@ -98,7 +133,7 @@ export function cotisacionesSobreAssiette(assiette: number, config: ConfigFn) {
 
 export function calcularTNS(remuneracionAnual: number, config: ConfigFn) {
   const abattementPct = config('tns_abattement', 0.26);
-  const pass = config('pass_2026', 48060);
+  const pass = config('pass', 48060);
   // Assiette única (reforma URSSAF, revenus desde 2025): se parte del revenu BRUTO = rémunération
   // + las propias cotisations pagadas por la société, y se le resta un abattement del 26 % acotado
   // entre el 1,76 % y el 130 % del PASS (el tope se aplica al abattement, no a la rémunération). Como
@@ -445,24 +480,60 @@ export function fechaLimiteLiasse(anioPresentacion: number): string {
   return iso(d.getFullYear(), d.getMonth() + 1, d.getDate());
 }
 
-export function generarEcheances(anio: number, config: ConfigFn): NuevaEcheance[] {
+const PRIMER_EJERCICIO = 2026;
+
+// Acompte de IS (art. 1668 CGI, BOI-IS-DECLA-20-10): cada uno es el 25 % del IS del último ejercicio
+// cerrado, llevado a 12 meses si ese ejercicio fue más corto o más largo. Si ese IS (a 12 meses) no
+// pasa de 3.000 €, no hay acomptes. En el segundo ejercicio el de marzo no se paga (la liasse del
+// primero aún no está presentada) y el de junio lo regulariza: el 50 %. Devuelve 0 si no toca pagar.
+export function importeAcompteIS(isReferencia: number, mesesReferencia: number, anio: number, mesAcompte: number): number {
+  const isAnual = mesesReferencia > 0 ? (Math.max(0, isReferencia) * 12) / mesesReferencia : 0;
+  if (isAnual <= 3000) return 0;
+  let fraccion = 0.25;
+  if (anio === PRIMER_EJERCICIO + 1 && mesAcompte === 3) fraccion = 0;
+  if (anio === PRIMER_EJERCICIO + 1 && mesAcompte === 6) fraccion = 0.5;
+  return redondear2(isAnual * fraccion);
+}
+
+function redondear2(n: number) {
+  return Math.round(n * 100) / 100;
+}
+
+// Datos para rellenar `importe_estimado` (2026-12-10). Todo opcional: lo que falte se queda en null
+// (sin estimación), nunca en 0 inventado. Son ESTIMACIONES: la pantalla y el email lo dicen.
+export type DatosEstimacion = {
+  // TVA neta por mes ('YYYY-MM'), positivo = a pagar (tvaNetaPorMes + lo ya declarado en el asistente).
+  tvaPorMes?: Record<string, number>;
+  // IS del último ejercicio cerrado (anio − 1) y su duración en meses, para los acomptes.
+  isReferencia?: number | null;
+  mesesReferencia?: number;
+  // IS estimado del propio ejercicio, para el solde (IS − acomptes).
+  isEjercicio?: number | null;
+  // Cotisations TNS anuales estimadas del ejercicio (calcularTNS sobre la rémunération configurada).
+  cotisacionesAnuales?: number | null;
+};
+
+export function generarEcheances(anio: number, config: ConfigFn, datos: DatosEstimacion = {}): NuevaEcheance[] {
   const tvaDeadlineDia = config('tva_deadline_dia', 21);
   const acompteIsDia = config('acompte_is_dia', 15);
   const cfeDia = config('cfe_dia', 15);
   const soldeIsMes = config('solde_is_mes', 5);
   const soldeIsDia = config('solde_is_dia', 15);
   const echeances: NuevaEcheance[] = [];
+  let totalAcomptes = 0;
 
   for (let mes = 1; mes <= 12; mes++) {
     const anioLimite = mes === 12 ? anio + 1 : anio;
     const mesLimite = mes === 12 ? 1 : mes + 1;
+    const tva = datos.tvaPorMes?.[`${anio}-${String(mes).padStart(2, '0')}`];
     echeances.push({
       tipo: 'CA3',
       titulo: `CA3 — TVA de ${MESES[mes - 1]} ${anio}`,
       fecha_limite: iso(anioLimite, mesLimite, tvaDeadlineDia),
       organismo: 'DGFiP',
       url_oficial: 'https://www.impots.gouv.fr',
-      importe_estimado: null,
+      // Un mes con crédito de TVA no paga nada: 0, no un importe negativo.
+      importe_estimado: tva == null ? null : redondear2(Math.max(0, tva)),
       notas: null,
     });
   }
@@ -488,13 +559,16 @@ export function generarEcheances(anio: number, config: ConfigFn): NuevaEcheance[
     });
   } else {
     for (const mesAcompte of [3, 6, 9, 12]) {
+      const importeAcompte =
+        datos.isReferencia == null ? null : importeAcompteIS(datos.isReferencia, datos.mesesReferencia ?? 12, anio, mesAcompte);
+      if (importeAcompte != null) totalAcomptes += importeAcompte;
       echeances.push({
         tipo: 'ACOMPTE_IS',
         titulo: `Acompte IS — ${MESES[mesAcompte - 1]} ${anio}`,
         fecha_limite: iso(anio, mesAcompte, acompteIsDia),
         organismo: 'DGFiP',
         url_oficial: 'https://www.impots.gouv.fr',
-        importe_estimado: null,
+        importe_estimado: importeAcompte,
         // Condiciones reales (auditoría 2026-10-01): sin ellas el calendario pedía 4 acomptes siempre.
         notas:
           'Solo si el IS del último ejercicio cerrado supera 3.000 € (si hubo pérdidas o menos de 3.000 €, no hay acomptes). ' +
@@ -509,18 +583,22 @@ export function generarEcheances(anio: number, config: ConfigFn): NuevaEcheance[
       fecha_limite: iso(anio, 12, cfeDia),
       organismo: 'DGFiP',
       url_oficial: 'https://www.impots.gouv.fr',
-      importe_estimado: null,
+      // Solo si hay dato: el avis de CFE lo manda el ayuntamiento (clave cfe_importe, por año).
+      importe_estimado: config('cfe_importe', 0) > 0 ? config('cfe_importe', 0) : null,
       notas: null,
     });
   }
 
+  // Solde = IS del ejercicio − acomptes pagados (negativo: excedente que se recupera). Sin la base de
+  // los acomptes (ejercicios desde el segundo) no se estima.
+  const soldeConocido = datos.isEjercicio != null && (anio === PRIMER_EJERCICIO || datos.isReferencia != null);
   echeances.push({
     tipo: 'SOLDE_IS',
     titulo: `Declaración anual de sociedades (Solde IS) — ejercicio ${anio}`,
     fecha_limite: iso(anio + 1, soldeIsMes, soldeIsDia),
     organismo: 'DGFiP',
     url_oficial: 'https://www.impots.gouv.fr',
-    importe_estimado: null,
+    importe_estimado: soldeConocido ? redondear2((datos.isEjercicio ?? 0) - totalAcomptes) : null,
     notas: null,
   });
   echeances.push({
@@ -560,8 +638,32 @@ export function generarEcheances(anio: number, config: ConfigFn): NuevaEcheance[
     organismo: 'URSSAF (SSI)',
     url_oficial: 'https://www.urssaf.fr',
     importe_estimado: null,
-    notas: 'Fecha estimada — confirmar con la URSSAF la periodicidad real de pago (mensual o trimestral) de las cotisations provisionales, además de esta régularisation anual.',
+    notas: 'Fecha estimada — la URSSAF calcula la régularisation tras la déclaration de revenus (DRI/DSEC) del ejercicio y la reparte en las échéances siguientes.',
   });
+  // Pagos provisionales de cotisations TNS (2026-12-10). Por defecto la URSSAF los cobra por
+  // prélèvement mensual (el 5 o el 20 de cada mes, de enero a diciembre); por opción, trimestrales el
+  // 5 de febrero, mayo, agosto y noviembre (urssaf.fr y Bpifrance Création, contrastado 2026-12-10).
+  // Claves tns_provisional_periodicidad (1 mensual, 3 trimestral) y tns_provisional_dia (5 o 20). En
+  // 2026, primer ejercicio, el calendario del alta no está confirmado (auditoría fiscal 2026-10-09):
+  // no se generan. El importe es una estimación con la rémunération configurada; la URSSAF calcula las
+  // provisionales sobre los ingresos de N−2 (o la base forfaitaire de inicio de actividad) y las
+  // ajusta con la régularisation, así que el échéancier real de urssaf.fr manda.
+  if (anio > PRIMER_EJERCICIO) {
+    const trimestral = config('tns_provisional_periodicidad', 1) === 3;
+    const meses = trimestral ? [2, 5, 8, 11] : [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
+    const dia = trimestral ? 5 : config('tns_provisional_dia', 5);
+    for (const mes of meses) {
+      echeances.push({
+        tipo: 'COTISATIONS_PROVISIONALES',
+        titulo: `Cotisations TNS provisionales — ${MESES[mes - 1]} ${anio}`,
+        fecha_limite: iso(anio, mes, dia),
+        organismo: 'URSSAF (SSI)',
+        url_oficial: 'https://www.urssaf.fr',
+        importe_estimado: datos.cotisacionesAnuales == null ? null : redondear2(datos.cotisacionesAnuales / meses.length),
+        notas: `${trimestral ? 'Pago trimestral' : 'Prélèvement mensual'} según el échéancier de la URSSAF (confírmalo en urssaf.fr). Importe estimado con la rémunération configurada.`,
+      });
+    }
+  }
   echeances.push({
     tipo: 'DECLARACION_IR_GERANT',
     // Corregido 2026-08-26 (investigación con 4 fuentes independientes): es el formulario 2042

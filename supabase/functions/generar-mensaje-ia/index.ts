@@ -6,7 +6,9 @@
 // de visita libres con el algoritmo de horarios, y llama a la API de Anthropic para redactar
 // el mensaje siguiendo esas reglas. Nunca envía nada — solo genera el borrador.
 //
-// Body esperado: { "tipo": "solicitud" | "seguimiento", "id": "<uuid>", "modelo"?: string }
+// Body esperado: { "tipo": "solicitud" | "seguimiento", "id": "<uuid>", "modelo"?: string, "recordatorio_dias"?: 3 | 7 }
+// `recordatorio_dias` (2026-12-10, pestaña «Seguimiento»): el cliente no ha respondido al presupuesto
+// y se pide redactar el recordatorio de los 3 o 7 días. Solo redacta: nada se envía.
 // "modelo" es opcional — "claude-haiku-4-5" (por defecto, económico) o "claude-sonnet-5"
 // (más preciso, más caro). Cualquier otro valor cae al modelo por defecto.
 // Ver docs/producto/bloque6-solicitudes-seguimiento.md y docs/negocio/directrices-respuesta-clientes.md.
@@ -176,6 +178,7 @@ Deno.serve(async (req: Request) => {
     const body = await req.json();
     const { tipo, id } = body;
     const modelo = MODELOS_PERMITIDOS.has(body.modelo) ? body.modelo : MODELO_DEFECTO;
+    const recordatorioDias = tipo === 'seguimiento' && (body.recordatorio_dias === 3 || body.recordatorio_dias === 7) ? (body.recordatorio_dias as 3 | 7) : null;
     if (!['solicitud', 'seguimiento'].includes(tipo) || !id) {
       return jsonResponse({ error: 'Falta "tipo" (solicitud|seguimiento) o "id" en el body' }, 400);
     }
@@ -299,6 +302,16 @@ ${
 ${
   tipo === 'seguimiento' && Array.isArray(caso.conversacion) && caso.conversacion.length > 0
     ? `El campo "conversacion" del caso es el hilo de Gmail completo con este cliente (más antiguo primero, "de" es el remitente). Redacta la respuesta al ÚLTIMO mensaje del cliente en ese hilo, teniendo en cuenta todo el contexto previo — no repitas cosas ya dichas.`
+    : ''
+}
+
+${
+  recordatorioDias
+    ? `El cliente NO ha respondido todavía a este presupuesto: han pasado unos ${recordatorioDias} días desde que se le envió. Redacta un recordatorio (relance) breve y cordial, sin presionar y sin ofrecer descuentos: ${
+        recordatorioDias === 3
+          ? 'pregunta si ha podido revisarlo y si tiene alguna duda que podamos aclarar.'
+          : 'ofrece resolver dudas o ajustar alguna partida si lo necesita, y recuerda con naturalidad hasta cuándo es válido (fecha_validez).'
+      } No inventes datos que no estén en el caso.`
     : ''
 }
 

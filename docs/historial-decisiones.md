@@ -1271,3 +1271,140 @@ fichero lleva el sufijo `_V1`.
   `presupuesto_versiones`: una propuesta firmada sustituye a la versión aceptada (aunque ya estuviera firmada) con
   el nombre y la fecha de la firma nueva; el sobre de una versión antigua se ignora y el evento la nombra.
 - `creador-presupuestos` congela la versión por RPC al crear y en cada versión nueva.
+
+## 2026-12-10 — Solicitudes: bandeja «Hoy», seguimiento de presupuestos, embudo completo y duplicados
+
+- `alerta-diaria`: las «respuestas de cliente sin revisar» buscaban `estado = 'Nueva'` con `mensaje_enviado_en`, un caso
+  que no existe desde el 26/08 (revisar-gmail ya no devuelve a «Nueva»), así que nunca salían en el email. Ahora usan el
+  mismo criterio que `tieneRespuestaSinRevisar` (Enviada/Aceptada, `ultima_respuesta_revisada = false`, visita sin cerrar).
+  Hay que desplegarla.
+- Ficha de solicitud: el botón «Aceptado y enviado» pasa a «Respondida, en espera» (pone `Enviada`, que se ve como «En
+  espera»; nunca aceptaba nada). Mismo flujo y mismo evento `solicitud_respondida`.
+- Campana: el aviso «Gmail sin revisar» salta a las 24 h sin revisión correcta (antes 36 h); el de error ya existía.
+- Pestañas nuevas en `/solicitudes` (y en el Sidebar, con Asistente web y Webs filiales; títulos en Topbar):
+  - **Hoy** (primera; `/solicitudes` redirige aquí, `HoyPanel.tsx`): respuestas sin revisar, WhatsApp/SMS por enviar,
+    visitas realizadas sin presupuesto, presupuestos que caducan en ≤ 7 días (o ya caducados) y solicitudes nuevas; cada
+    fila abre su ficha. Sin consultas propias: usa las de la página (mismas queryKey que Sidebar) y las de Avisos, que
+    se sacaron a `consultasAvisos.ts` (hooks) y `avisos.ts` (cálculo puro, con tests) para que las dos pestañas cuenten igual.
+  - **Seguimiento** (`SeguimientoPanel.tsx`, `seguimiento.ts`): presupuestos Pendiente, no orientativos, sin eliminar y
+    sin cerrar, con fecha de envío (evento `presupuesto_enviado` o, si no hay, fecha de emisión), días y el recordatorio
+    que toca (3 días; a los 7 el segundo aunque se mandara el primero). La fila abre la ficha de seguimiento que ya
+    existía (`SolicitudDetalle` tipo `seguimiento`), que ahora genera el borrador con `generar-mensaje-ia` pasando
+    `recordatorio_dias`. Nada se envía; «Marcar recordatorio como enviado» solo anota `mensaje_seguimiento_enviado_en`.
+    `generar-mensaje-ia` hay que desplegarla (sin desplegar, el borrador sale como un seguimiento genérico).
+- Embudo (`EmbudoSolicitudes.tsx`, `embudo.ts`, con tests): añade firmado, obra finalizada y factura cobrada solo si hay
+  alguno en el período, días de media entre cada etapa y la anterior (cliente = solicitud; los eventos de presupuesto se
+  asignan por el vínculo) y una tabla de conversión por canal (web, asistente, email directo, webs filiales,
+  WhatsApp/llamada/SMS, a mano). Sigue sin contar orientativos. `ETAPAS_FUNNEL_SOLICITUD` (Dashboard) no se ha tocado.
+- Duplicados en la ficha (`DuplicadosAviso.tsx`, `duplicados.ts`): otra solicitud, visita o presupuesto con el mismo
+  teléfono (9 dígitos) o email, con enlace y «Unir». Unir una solicitud trae su visita/presupuesto si esta no los tiene,
+  la marca Eliminada con nota y borra su rastro en el embudo (igual que Eliminar); unir una visita o un presupuesto lo
+  vincula y pasa la solicitud a Aceptada. Los eventos se registran como en el resto del módulo (`visita_agendada` solo
+  con fecha).
+- Plantillas de respuesta en la ficha (`PlantillasRespuesta.tsx`, `textosPlantillas.ts`): fuera de zona y sin hueco, ES/FR,
+  solo para copiar. Se abre sola cuando `solicitud-web` dejó su marca en el comentario («Fuera de zona…» o «El hueco
+  elegido ya estaba ocupado…»); si se cambian esos textos allí, hay que cambiarlos aquí.
+- Sin migraciones.
+
+## 2026-12-10 — Contabilidad: apertura del ejercicio, liquidación de TVA, arqueo, cierre mensual, gran libro, validador FEC y pago atómico
+
+- **Asientos de apertura (à-nouveaux, pendiente L10 de la auditoría fiscal 2026-10-09)**: `src/lib/aperturaEjercicio.ts`
+  (con tests) y paso 4 «Abrir el ejercicio siguiente» en Fiscalidad → Cierre de ejercicio. Saldos de las cuentas de
+  balance (clases 1 a 5) al 31/12, fechados el 01/01 siguiente; el resultado del ejercicio va a 120/129 si las cuentas
+  no están aprobadas y a 110/119 si ya lo están; el de ejercicios anteriores, a 110/119 (como el Libro mayor). Exige el
+  ejercicio cerrado (bloqueo hasta su 31/12) y que el libro cuadre. Se guardan en **tabla propia `asientos_apertura`**
+  (inalterable, unique por ejercicio y cuenta = idempotente), no en `asientos_contables`: todo el CRM acumula el libro
+  desde el origen y los contaría dos veces. Solo los usa el FEC: van los primeros, diario `AN`, escritura `AN00001`.
+  Mejor generarla después de aprobar las cuentas: si se genera antes, el resultado queda en 120/129 en el FEC y la OD de
+  la reserva legal (110 → 106) no lo mueve de ahí.
+- **Liquidación de TVA al declarar la CA3** (`src/lib/liquidacionTva.ts`, con tests): «Marcar como declarada» abre la
+  propuesta de asiento y el usuario elige registrar y declarar, declarar sin asiento o cancelar. Mismo criterio que la
+  liquidación manual de septiembre (reproducida en el test): 44571/4452/44562/44566/445661/445662 por su saldo exacto
+  del libro en el mes (sin las liquidaciones anteriores), 44551 (línea 28) y 44567 (líneas 22 y 27) con la CA3 en euros
+  enteros, diferencia a 658/758, fecha de hoy, concepto «Liquidation TVA <mois> <année> (CA3)». No se propone si ya hay
+  una liquidación viva de ese mes. Aviso si la diferencia pasa de 2 €.
+- **Arqueo del banco y cierre mensual**: tabla `saldos_banco` (saldo del extracto por fecha y origen `ofx`/`manual`). Al
+  importar un OFX se guarda su `LEDGERBAL` (`parseSaldoOfx`). Página `/contabilidad/cierre-mensual`: por mes, saldo del
+  extracto frente a la 512 del libro a la misma fecha, y la lista de comprobación (banco sin pendientes, gastos
+  pendientes completados, CA3 declarada, periodo bloqueado) con enlace a cada pantalla. Solo escribe el saldo manual.
+- **Gran libro**: en el Libro mayor, al pulsar una cuenta se abre su detalle (página completa): report à nouveau,
+  movimientos con diario y nº de escritura (los mismos del FEC, `numerarEscrituras`), saldo acumulado y totales.
+  Exportación del gran libro completo en PDF y CSV (`src/lib/granLibro.ts`, `generarPdfGranLibro.ts`).
+- **Validador del FEC** (`validarFec` en `fec.ts`, con tests) y botón «Comprobar FEC» en Libro diario: 18 columnas,
+  tabulador, fechas AAAAMMJJ, importes con coma, campos obligatorios, EcritureNum continuo por diario, una fecha y un
+  diario por escritura, escrituras cuadradas, fechas dentro del ejercicio. No sustituye a **Test Compta Demat** de la
+  DGFiP, que hay que pasar con el fichero exportado.
+- **Pago + asiento atómicos**: función `registrar_pago_factura` (SECURITY INVOKER: RLS, bloqueo e inalterabilidad
+  siguen aplicando). `registrarPagoFactura` ya no inserta el pago y luego el asiento (con anulación si fallaba). La
+  emisión de facturas **no** se ha pasado a RPC: el número lo pone un trigger en el INSERT y va en el concepto del
+  asiento, y las facturas se crean desde la UI de facturas y desde `acompte-automatico`; queda para otra ronda.
+- Migraciones (sin aplicar): `20261210180000_asientos_apertura`, `20261210180100_saldos_banco`,
+  `20261210180200_registrar_pago_factura_atomico`. Hay que aplicarlas **antes** de publicar el frontend: el export FEC
+  lee `asientos_apertura` y el registro de pagos llama a la función nueva.
+
+## 2026-12-10 — Finanzas: firma cancelada, PDF congelado, borradores de Gmail, previsión y más
+
+Aprobado por Gabriel. Migraciones `20261210120000_facturas_pdf_congelado`, `20261210120100_recordatorios_pago_manuales`
+y `20261210120200_proveedores_papelera` (sin aplicar al escribir esto).
+
+- **Firma cancelada al rechazar, papelera o caducar**: `_shared/documenso.ts` (`cancelarFirmaPendiente`) es la única
+  lógica de cancelación; la usan `documenso-crear-envelope` (nueva acción `cancelar`, que llama el CRM desde
+  `cancelarFirmasPendientes` en `src/lib/documenso.ts`) y `automatizaciones-crm` al caducar. Deja
+  `documenso_estado = 'CANCELADO'` y quita el enlace. Si falla, aviso y el cambio de estado sigue.
+- **PDF de factura congelado** (`src/lib/pdfFacturaCongelado.ts`, bucket privado `facturas-emitidas`,
+  `facturas.pdf_congelado_path`): se guarda al emitir desde el formulario y, en las ya emitidas, la primera vez que se
+  abre (con los datos de ese momento, incluido el estado de cobro impreso). No se regeneraron en masa. Una vez
+  guardado, el trigger `proteger_factura_emitida` no deja cambiar la ruta. El ZIP no congela.
+- **«Preparar email»** en la ficha de presupuesto y factura: Edge Function `preparar-email-documento` crea un
+  BORRADOR en Gmail (nunca envía) con `<numero>.pdf`, texto en el idioma del documento, enlace de firma como anchor
+  text, firma de Gabriel con su WhatsApp y aviso de cambio de cuenta si el cliente solo pagó antes del 2026-09-25.
+  Registra evento, nota en la ficha y `presupuesto_enviado` (una vez, fuente `email_directo`). El scope de Gmail
+  añade `gmail.compose`: **hay que reconectar Gmail**.
+- **Previsión de cobros a 90 días**: pestaña en Facturas (`previsionCobros.ts` + `PrevisionCobrosTab.tsx`), por
+  semanas, con «Atrasado» aparte; saldo real con `pagos_factura` no anulados y rectificativas; plazos con
+  `fecha_prevista` aún sin factura de presupuestos aceptados.
+- **Recordatorio manual registrado**: fila en `recordatorios_pago` con `origen = 'manual'` (sin `paso`) + evento de la
+  factura; también desde la ficha. `recordatorio-pago-automatico` no envía ni programa ese mismo día (hora de Francia)
+  y solo cuenta los automáticos para sus pasos.
+- **Rectificativa parcial** (`rectificativaParcial.ts`): se eligen líneas y cantidad o importe sin IVA; lo ya
+  rectificado por rectificativas previas se descuenta y no se puede pasar de lo pendiente. Numeración R/RE sigue en
+  la BD.
+- **Proveedores a la papelera** (`eliminado_en`): todas las lecturas de `['proveedores']` filtran; aviso de gastos
+  vinculados también en el borrado masivo; pestaña nueva en `/papelera`. TVA intracomunitaria FR calculada desde el
+  SIREN al elegir la empresa (`tvaIntracomDesdeSiren`), editable.
+- **Facturas**: filtro por tipo (final, normal, anticipo, rectificativa) y búsqueda también por dirección.
+
+- **Fiscalidad: calendario automático, importes estimados, avisos por email y baremos por año** (2026-12-10,
+  aprobado por Gabriel; sin aplicar ni desplegar):
+  - **Calendario**: `useCalendarioFiscalAutomatico` (montado en `FiscalidadPage`) genera al abrir Fiscalidad el año en
+    curso si falta y, desde el 1 de diciembre, el siguiente. Idempotente también en la base: restricción única
+    `(tipo, fecha_limite)` y upsert con `ignoreDuplicates`. El selector de `TabCalendario` va de 2026 al año siguiente
+    (o al último con échéances).
+  - **Pagos provisionales URSSAF** (`COTISATIONS_PROVISIONALES`) desde 2027: prélèvement mensual el día 5 (claves
+    `tns_provisional_periodicidad` 1/3 y `tns_provisional_dia`; trimestral = 5/2, 5/5, 5/8, 5/11). En 2026 no se
+    generan (calendario del alta sin confirmar, auditoría 2026-10-09). No salen en la campana (son domiciliación
+    mensual); sí en el email.
+  - **`importe_estimado`** (siempre «estimado» en pantalla y email), todo desde `generarEcheances(anio, config, datos)`:
+    CA3 = lo declarado en el asistente (línea 32/28 de `declaraciones_iva`) o la TVA neta del libro del mes
+    (`tvaNetaPorMes`: 44571 + 4452 − 4456x, sin las OD; cuadra al euro con septiembre y octubre). El cálculo del
+    asistente está dentro de `AsistenteIvaPage` (contabilidad) y no se podía extraer sin tocarlo: pendiente sacarlo a
+    una función pura. Acomptes de IS = 25 % del IS del ejercicio anterior llevado a 12 meses, nada si no pasa de
+    3.000 €, en 2027 marzo 0 y junio 50 % (`importeAcompteIS`); solde = IS − acomptes; CFE solo con `cfe_importe`;
+    provisionales = `calcularTNS` de la rémunération configurada / 12 (o / 4). Se refrescan al abrir Fiscalidad.
+  - **Avisos por email**: Edge Function `avisos-fiscales` + cron `avisos-fiscales-diario` (06:15 UTC). Échéances no
+    hechas que vencen en ≤ 7 días, un email a reformasordonezeus@gmail.com por SMTP, una sola vez por échéance
+    (`aviso_enviado_en`, se marca tras el envío). Lógica pura en `_shared/estimacionFiscal.ts`, que también importa el
+    frontend (una sola copia).
+  - **`fiscal_config` por año**: columna `anio` (null = claves de calendario), única `(clave, anio)` NULLS NOT DISTINCT,
+    `pass_2026` → `pass`, los baremos actuales marcados 2026. `resolverConfigFiscal` usa el año pedido y, si es
+    posterior al último cargado, `anioSinBaremos`: aviso en Fiscalidad y en la campana («faltan los baremos de 2027»),
+    calculando mientras con los del último año. `useEjercicioFiscal(anio)` usa los baremos de su año.
+  - **Assurance décennale**: aviso real en la campana 60 días antes (y vencida). Hook `useAssuranceDecennale.ts`.
+  - **Inmovilizado**: botón «Generar dotaciones del ejercicio» con resumen (activos, importes, total) antes de
+    confirmar; usa `generarDotacionEjercicio`, idempotente.
+  - Textos: FAQ de Cotisations (ejemplos con el baremo real, mínimo TNS ≈ 1.250-1.300 €/año) y Documentos (el acta de
+    aprobación está en Cierre de ejercicio).
+  - **Edifiscale**: no hay documentación pública del importador. El CSV de `LibroMayorPage` coincide con el modelo
+    real (`Compte;Libellé;Débit;Crédit`, 6 dígitos, coma decimal, saldos) salvo en que entrecomilla todos los campos
+    y usa CRLF (el modelo: sin comillas, LF) y en que una cuenta de más de 6 dígitos no se recorta. Probar con un
+    import real antes de la liasse de 2026.

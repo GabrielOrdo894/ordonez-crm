@@ -20,7 +20,7 @@ import { KpiRow } from '../../components/ui/Kpi';
 import { InfoTooltip } from '../../components/ui/InfoTooltip';
 import { BulkActionsBar } from '../../components/ui/BulkActionsBar';
 import { useSeleccionMultiple } from '../../hooks/useSeleccionMultiple';
-import { parseOfx } from '../../lib/ofx';
+import { parseOfx, parseSaldoOfx } from '../../lib/ofx';
 import { fechaVisitaCorta, sumarDiasIso } from '../../lib/fechas';
 import { GastoForm } from '../finanzas/gastos/GastoForm';
 import { ConciliarMovimientoModal } from './ConciliarMovimientoModal';
@@ -70,6 +70,7 @@ const INVALIDAR = [
   'gastos',
   'reglas_banco',
   'conciliacion',
+  'saldos_banco',
 ];
 
 function etiquetaEnlace(e: EnlaceMovimiento): string {
@@ -304,6 +305,14 @@ export default function BancoPage() {
       if (parseados.length === 0) {
         toast.error('No se ha encontrado ningún movimiento en el fichero. ¿Es un OFX válido?');
         return;
+      }
+      // Saldo del extracto para el arqueo mensual con la 512 (Cierre mensual).
+      const saldoExtracto = parseSaldoOfx(texto);
+      if (saldoExtracto) {
+        const { error: errorSaldo } = await supabase
+          .from('saldos_banco')
+          .upsert({ ...saldoExtracto, origen: 'ofx', archivo: file.name, creado_por: nombreUsuarioActual }, { onConflict: 'fecha,origen' });
+        if (errorSaldo) toast.warning(`No se ha guardado el saldo del extracto: ${errorSaldo.message}`);
       }
       const { data: existentes, error: errorExistentes } = await supabase
         .from('movimientos_banco')

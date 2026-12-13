@@ -10,6 +10,9 @@ export type Proveedor = {
   email: string | null;
   // Cuenta del PCG que se propone al elegir este proveedor en un gasto (nunca pisa una elegida a mano).
   cuenta_contable_habitual: string | null;
+  // Papelera (2026-12-10): toda lectura activa filtra eliminado_en is null.
+  eliminado_en?: string | null;
+  eliminado_por?: string | null;
 };
 
 export type NuevoProveedor = Omit<Proveedor, 'id' | 'created_at'>;

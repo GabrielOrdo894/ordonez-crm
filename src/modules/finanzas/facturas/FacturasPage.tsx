@@ -5,7 +5,7 @@ import { Search, AlertTriangle, Check, Download, Undo2, Archive } from 'lucide-r
 import JSZip from 'jszip';
 import { supabase } from '../../../lib/supabase';
 import { notaSistema } from '../../../lib/notaSistema';
-import { generarPdfFactura, generarPdfFacturaBlob } from '../../../lib/generarPdfFactura';
+import { descargarPdfFactura, obtenerPdfFactura } from '../../../lib/pdfFacturaCongelado';
 import { conAvisoDescarga } from '../../../lib/conAvisoDescarga';
 import { mensajeError } from '../../../lib/mensajeError';
 import { fechaCorta, hoyLocalIso } from '../../../lib/fechas';
@@ -33,6 +33,8 @@ import { FacturaForm } from './FacturaForm';
 import { IniciarFacturaPage, type InicioFactura } from './IniciarFacturaPage';
 import { RegistrarPagoModal } from './RegistrarPagoModal';
 import { RecordatorioPagoModal } from './RecordatorioPagoModal';
+import { normalizarNombre } from '../../clientes/types';
+import { PrevisionCobros } from './PrevisionCobrosTab';
 
 const ESTADOS_FILTRO = ['Todos', ...ESTADOS_COBRO];
 const TIPOS_FILTRO = [
@@ -41,6 +43,21 @@ const TIPOS_FILTRO = [
   { value: 'acompte', label: 'Anticipo (acompte)' },
   { value: 'rectificativa', label: 'Rectificativa' },
 ];
+// Filtro de la lista (2026-12-10): «Final» es la factura normal de un presupuesto (la que cierra la
+// obra) y «Normal» la que no viene de ninguno.
+const TIPOS_FILTRO_LISTA = [
+  { value: 'Todos', label: 'Todos' },
+  { value: 'final', label: 'Final (de presupuesto)' },
+  { value: 'normal', label: 'Normal (sin presupuesto)' },
+  { value: 'acompte', label: 'Anticipo (acompte)' },
+  { value: 'rectificativa', label: 'Rectificativa' },
+];
+
+function tipoFiltroDe(f: Factura): string {
+  if (f.tipo === 'acompte' || f.tipo === 'rectificativa') return f.tipo;
+  return f.presupuesto_id ? 'final' : 'normal';
+}
+
 const PAISES_FILTRO = [
   { value: 'Todos', label: 'Todos' },
   { value: 'España', label: 'España' },
@@ -69,8 +86,10 @@ export default function FacturasPage() {
   const queryClient = useQueryClient();
   const location = useLocation();
   const navigate = useNavigate();
+  const [vista, setVista] = useState<'listado' | 'prevision'>('listado');
   const [busqueda, setBusqueda] = useState('');
   const [filtroEstado, setFiltroEstado] = useState('Todos');
+  const [filtroTipo, setFiltroTipo] = useState('Todos');
   const [desde, setDesde] = useState('');
   const [hasta, setHasta] = useState('');
   const [facturaSeleccionada, setFacturaSeleccionada] = useState<Factura | null>(null);
@@ -238,12 +257,20 @@ export default function FacturasPage() {
     const q = busqueda.trim().toLowerCase();
     return facturas.filter((f) => {
       if (filtroEstado !== 'Todos' && f.estado_cobro !== filtroEstado) return false;
+      if (filtroTipo !== 'Todos' && tipoFiltroDe(f) !== filtroTipo) return false;
       if (desde && (!f.fecha_factura || f.fecha_factura < desde)) return false;
       if (hasta && (!f.fecha_factura || f.fecha_factura > hasta)) return false;
-      if (q && !`${f.numero ?? ''} ${f.cliente_nombre ?? ''}`.toLowerCase().includes(q)) return false;
+      // También por dirección y sin distinguir acentos, como en presupuestos (2026-12-10).
+      if (
+        q &&
+        !normalizarNombre(`${f.numero ?? ''} ${f.cliente_nombre ?? ''} ${f.cliente_dir ?? ''}`).includes(
+          normalizarNombre(q),
+        )
+      )
+        return false;
       return true;
     });
-  }, [facturas, busqueda, filtroEstado, desde, hasta]);
+  }, [facturas, busqueda, filtroEstado, filtroTipo, desde, hasta]);
 
   const paraZip = useMemo(() => {
     if (!facturas) return [];
@@ -296,7 +323,9 @@ export default function FacturasPage() {
 
   const handleDescargarPdf = async (f: Factura) => {
     try {
-      await conAvisoDescarga(() => generarPdfFactura(f), toast);
+      const aviso = await conAvisoDescarga(() => descargarPdfFactura(f), toast);
+      if (aviso) toast.warning(`PDF descargado, pero no se pudo guardar como emitido: ${aviso}`);
+      queryClient.invalidateQueries({ queryKey: ['facturas'] });
     } catch (err) {
       toast.error(mensajeError(err, 'No se pudo generar el PDF'));
     }
@@ -319,7 +348,9 @@ export default function FacturasPage() {
       const zip = new JSZip();
       for (let i = 0; i < paraZip.length; i++) {
         const f = paraZip[i];
-        const { blob } = await generarPdfFacturaBlob(f);
+        // El emitido si ya está congelado; si no, el de ahora pero SIN congelarlo (no se congela en
+        // masa con datos de hoy al exportar).
+        const { blob } = await obtenerPdfFactura(f, { congelarSiFalta: false });
         zip.file(`${f.numero ?? `factura_${i + 1}`}.pdf`, blob);
         setProgresoZip({ hecho: i + 1, total: paraZip.length });
       }
@@ -384,15 +415,50 @@ export default function FacturasPage() {
     return <DocumentoDetalleInline tipo="factura" id={viendoId} onClose={() => setViendoId(null)} onAbrirOtro={onAbrirOtro} />;
   }
 
+  const pestanas = (
+    <div className="flex items-center gap-2 mb-3">
+      {(
+        [
+          { value: 'listado', label: 'Facturas' },
+          { value: 'prevision', label: 'Previsión de cobros (90 días)' },
+        ] as const
+      ).map((t) => (
+        <button
+          key={t.value}
+          onClick={() => setVista(t.value)}
+          className={`px-3 py-1.5 rounded-sm text-xs font-semibold uppercase tracking-wide border transition-colors ${
+            vista === t.value ? 'bg-brand text-white border-brand' : 'bg-surface border-gray-200 text-gray-600 hover:border-brand'
+          }`}
+        >
+          {t.label}
+        </button>
+      ))}
+    </div>
+  );
+
+  if (vista === 'prevision') {
+    return (
+      <div>
+        {pestanas}
+        <PrevisionCobros
+          facturas={facturas ?? []}
+          onAbrirFactura={(id) => setViendoId(id)}
+          onAbrirPresupuesto={(id) => onAbrirOtro('presupuesto', id)}
+        />
+      </div>
+    );
+  }
+
   return (
     <div>
+      {pestanas}
       <div className="flex items-center gap-2 mb-3 flex-wrap">
         <div className="relative flex-1 max-w-xs">
           <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400" />
           <input
             value={busqueda}
             onChange={(e) => setBusqueda(e.target.value)}
-            placeholder="Buscar por número o cliente"
+            placeholder="Buscar por número, cliente o dirección"
             className="w-full border border-gray-200 rounded-sm pl-8 pr-2.5 py-1.5 text-sm focus:border-brand focus:outline-none"
           />
         </div>
@@ -414,6 +480,13 @@ export default function FacturasPage() {
           options={ESTADOS_FILTRO.map((e) => ({ value: e, label: e }))}
           value={filtroEstado}
           onChange={(e) => setFiltroEstado(e.target.value)}
+          className="w-48"
+        />
+        <Select
+          label="Tipo"
+          options={TIPOS_FILTRO_LISTA}
+          value={filtroTipo}
+          onChange={(e) => setFiltroTipo(e.target.value)}
           className="w-48"
         />
         <Input label="Fecha desde" type="date" value={desde} onChange={(e) => setDesde(e.target.value)} className="w-40" />

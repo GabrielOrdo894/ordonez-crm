@@ -20,6 +20,17 @@ function fechaOfx(raw: string): string {
   return `${digitos.slice(0, 4)}-${digitos.slice(4, 6)}-${digitos.slice(6, 8)}`;
 }
 
+// Saldo contable del extracto (<LEDGERBAL><BALAMT>…<DTASOF>…), para el arqueo con la 512. null si el
+// fichero no lo trae.
+export function parseSaldoOfx(texto: string): { fecha: string; saldo: number } | null {
+  const bloque = texto.split(/<LEDGERBAL>/i)[1]?.split(/<\/LEDGERBAL>/i)[0];
+  if (!bloque) return null;
+  const saldo = Number(campoOfx(bloque, 'BALAMT').replace(',', '.'));
+  const fecha = fechaOfx(campoOfx(bloque, 'DTASOF'));
+  if (!fecha || !campoOfx(bloque, 'BALAMT') || Number.isNaN(saldo)) return null;
+  return { fecha, saldo };
+}
+
 export function parseOfx(texto: string): MovimientoOfx[] {
   const bloques = texto.split(/<STMTTRN>/i).slice(1);
   return bloques

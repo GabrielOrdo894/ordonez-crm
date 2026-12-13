@@ -173,6 +173,57 @@ export function TabInmovilizado({ anio, onAnioChange }: { anio: number; onAnioCh
     onError: (error) => toast.error(error.message),
   });
 
+  // Todas las dotaciones pendientes del ejercicio de una vez (2026-12-10): lo mismo que el botón de cada
+  // activo (generarDotacionEjercicio, idempotente), solo para los que todavía no la tienen, con un
+  // resumen antes de confirmar.
+  const [generandoTodas, setGenerandoTodas] = useState(false);
+  const handleGenerarTodas = async () => {
+    const { data: existentes, error } = await supabase
+      .from('gastos')
+      .select('inmovilizado_id')
+      .eq('cuenta_contable', '681')
+      .not('inmovilizado_id', 'is', null)
+      .gte('fecha', `${anioActual}-01-01`)
+      .lte('fecha', `${anioActual}-12-31`);
+    if (error) {
+      toast.error(error.message);
+      return;
+    }
+    const conDotacion = new Set((existentes ?? []).map((g) => g.inmovilizado_id as string));
+    const pendientes = (activos ?? [])
+      .filter((a) => !conDotacion.has(a.id))
+      .map((a) => ({ activo: a, importe: calcularDotacionAnual(a, anioActual) }))
+      .filter((p) => p.importe > 0);
+    if (pendientes.length === 0) {
+      toast.warning(`Ningún activo tiene pendiente la dotación de ${anioActual}`);
+      return;
+    }
+    const total = pendientes.reduce((s, p) => s + p.importe, 0);
+    const confirmado = await confirmar({
+      titulo: `Generar dotaciones de ${anioActual}`,
+      mensaje:
+        `Se crearán ${pendientes.length} dotación${pendientes.length === 1 ? '' : 'es'} (cuenta 681, con su asiento, fecha 31/12/${anioActual}) por ${formatearPrecio(total)} en total:\n\n` +
+        pendientes.map((p) => `• ${p.activo.descripcion}: ${formatearPrecio(p.importe)}`).join('\n'),
+      textoConfirmar: 'Generar dotaciones',
+    });
+    if (!confirmado) return;
+    setGenerandoTodas(true);
+    let generadas = 0;
+    const fallos: string[] = [];
+    for (const p of pendientes) {
+      try {
+        if ((await generarDotacionEjercicio(p.activo, anioActual)) === 'generada') generadas++;
+      } catch (errorDotacion) {
+        fallos.push(`${p.activo.descripcion}: ${(errorDotacion as Error).message}`);
+      }
+    }
+    setGenerandoTodas(false);
+    queryClient.invalidateQueries({ queryKey: ['gastos'] });
+    queryClient.invalidateQueries({ queryKey: ['asientos_contables'] });
+    if (generadas > 0) toast.success(`${generadas} dotación${generadas === 1 ? '' : 'es'} de ${anioActual} generada${generadas === 1 ? '' : 's'}`);
+    if (fallos.length > 0) toast.error(`No se pudieron generar: ${fallos.join(' · ')}`);
+  };
+
   const handleBaja = async (activo: ActivoInmovilizado) => {
     const confirmado = await confirmar({
       titulo: 'Dar de baja el activo',
@@ -275,10 +326,16 @@ export function TabInmovilizado({ anio, onAnioChange }: { anio: number; onAnioCh
             en cuenta 681 y su asiento en el libro diario, igual que si lo hicieras a mano en Gastos.
           </InfoTooltip>
         </div>
-        <Button onClick={() => { setEditando(null); setFormAbierto(true); }}>
-          <Plus size={14} className="inline mr-1 -mt-0.5" />
-          Nuevo activo
-        </Button>
+        <div className="flex items-center gap-2">
+          <Button variant="secondary" onClick={handleGenerarTodas} disabled={generandoTodas || filas.length === 0}>
+            <Sparkles size={14} className="inline mr-1 -mt-0.5" />
+            {generandoTodas ? 'Generando...' : `Generar dotaciones del ejercicio ${anioActual}`}
+          </Button>
+          <Button onClick={() => { setEditando(null); setFormAbierto(true); }}>
+            <Plus size={14} className="inline mr-1 -mt-0.5" />
+            Nuevo activo
+          </Button>
+        </div>
       </div>
 
       <div className="bg-surface border border-gray-200 rounded-sm overflow-hidden">

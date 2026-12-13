@@ -8,7 +8,8 @@ import { registrarEvento } from '../../../lib/eventos';
 import { registrarEventoFunnel } from '../../../lib/funnelTracking';
 import { congelarTerminosCondicionesPorId } from '../../../lib/terminos';
 import { recontabilizarFactura, cargarAcomptesDeducibles, pagosActivosDe } from '../../../lib/pagosFactura';
-import { generarPdfFactura, notasLegales } from '../../../lib/generarPdfFactura';
+import { notasLegales } from '../../../lib/generarPdfFactura';
+import { descargarPdfFactura, congelarPdfFacturaEmitida } from '../../../lib/pdfFacturaCongelado';
 import { conAvisoDescarga } from '../../../lib/conAvisoDescarga';
 import { mensajeError } from '../../../lib/mensajeError';
 import { cargarEntidad, cargarConfigCompleta } from '../../../lib/pdfEmpresa';
@@ -20,6 +21,7 @@ import { EditorTexto } from '../../../components/ui/EditorTexto';
 import { Select } from '../../../components/ui/Select';
 import { Button } from '../../../components/ui/Button';
 import { Modal } from '../../../components/ui/Modal';
+import { ImporteInput } from '../../../components/ui/ImporteInput';
 import { ClienteForm } from '../../clientes/ClienteForm';
 import { agruparClientes } from '../../clientes/types';
 import type { Visita } from '../../visitas/types';
@@ -49,6 +51,16 @@ import type { Presupuesto } from '../presupuestos/types';
 import { hoyLocalIso, sumarDiasIso, diasEntreIso, opcionesPlazoConActual } from '../../../lib/fechas';
 import { marcarVersionEnCursoAceptada } from '../presupuestos/versionesAcciones';
 import { formatearPrecio, admitePrecioNegativo, lineaInvalida } from '../lineas';
+import {
+  pendientePorLinea,
+  seleccionCompleta,
+  lineasRectificativaParcial,
+  validarRectificacionParcial,
+  type ModoRectificacion,
+  type SeleccionRectificacion,
+} from './rectificativaParcial';
+
+type FilaRectificacion = { activa: boolean; modo: ModoRectificacion; valor: number };
 
 // Fechas en hora local y aritmética de días sin zona horaria (src/lib/fechas.ts): la versión local
 // anterior restaba un día al vencimiento — "7 días" guardaba 6 y el selector salía vacío
@@ -202,12 +214,10 @@ export function FacturaForm({
     enabled: !!form.presupuesto_id && !desdePresupuesto,
   });
 
-  // Aviso si ya existen rectificativas previas sobre esta misma factura original — las líneas
-  // que se proponen abajo (lineasRectificativa) son el reverso ÍNTEGRO de la original, no
-  // descuentan lo que una rectificativa anterior ya corrigió. Sin este aviso, una segunda
-  // rectificativa podía duplicar sin darse cuenta la corrección ya hecha por la primera (bug
-  // real, corregido 2026-09-10) — Gabriel tiene que revisar/ajustar las líneas a mano si ya hay
-  // rectificativas previas.
+  // Rectificativas previas sobre esta misma factura original: una segunda rectificativa podía
+  // duplicar sin darse cuenta la corrección ya hecha por la primera (bug real, corregido
+  // 2026-09-10). Desde 2026-12-10 lo ya rectificado se descuenta solo (pendientePorLinea) y no deja
+  // rectificar más de lo pendiente.
   const { data: rectificativasPrevias } = useQuery({
     queryKey: ['facturas', 'rectificativas-de', facturaOriginal?.id],
     queryFn: async () => {
@@ -222,6 +232,60 @@ export function FacturaForm({
     },
     enabled: !!facturaOriginal,
   });
+
+  // Rectificativa parcial (2026-12-10): se eligen las líneas y la cantidad o el importe de cada una;
+  // por defecto, todo lo que queda por rectificar descontando las rectificativas anteriores.
+  const previasLineas = useMemo(
+    () => (rectificativasPrevias ?? []).map((r) => r.lineas),
+    [rectificativasPrevias],
+  );
+  const pendientesRect = useMemo(
+    () => (facturaOriginal ? pendientePorLinea(facturaOriginal.lineas, previasLineas) : []),
+    [facturaOriginal, previasLineas],
+  );
+  const [filasRect, setFilasRect] = useState<Record<number, FilaRectificacion> | null>(null);
+  useEffect(() => {
+    if (!facturaOriginal || !rectificativasPrevias) return;
+    const porDefecto = seleccionCompleta(facturaOriginal.lineas, previasLineas);
+    setFilasRect(
+      Object.fromEntries(
+        porDefecto.map((x) => [x.indice, { activa: true, modo: x.modo, valor: x.valor }]),
+      ),
+    );
+  }, [facturaOriginal, rectificativasPrevias, previasLineas]);
+  const seleccionRect = useMemo<SeleccionRectificacion[]>(
+    () =>
+      Object.entries(filasRect ?? {})
+        .filter(([, f]) => f.activa)
+        .map(([indice, f]) => ({ indice: Number(indice), modo: f.modo, valor: f.valor })),
+    [filasRect],
+  );
+  useEffect(() => {
+    if (!facturaOriginal || !filasRect) return;
+    setForm((f) => ({
+      ...f,
+      lineas: lineasRectificativaParcial(
+        facturaOriginal.lineas,
+        seleccionRect.filter((x) => x.valor > 0),
+        f.tipo_iva,
+      ),
+    }));
+  }, [facturaOriginal, filasRect, seleccionRect]);
+  const cambiarFilaRect = (indice: number, cambios: Partial<FilaRectificacion>) =>
+    setFilasRect((actual) => {
+      const pendiente = pendientesRect[indice];
+      const linea = facturaOriginal?.lineas[indice];
+      const base: FilaRectificacion = actual?.[indice] ?? {
+        activa: false,
+        modo: 'cantidad',
+        valor: Math.abs(pendiente?.cantidad ?? linea?.cantidad ?? 0),
+      };
+      const fila = { ...base, ...cambios };
+      // Al cambiar de modo se propone el máximo pendiente en el nuevo modo.
+      if (cambios.modo && cambios.modo !== base.modo && pendiente)
+        fila.valor = Math.abs(cambios.modo === 'cantidad' ? pendiente.cantidad : pendiente.importe);
+      return { ...(actual ?? {}), [indice]: fila };
+    });
 
   useEffect(() => {
     if (factura) {
@@ -463,6 +527,13 @@ export function FacturaForm({
         avisar(`Factura ${numero} creada, pero no se pudo registrar en el libro diario (aparecerá en el aviso de documentos sin asiento)`, error);
       }
 
+      // PDF congelado tal como se emite (2026-12-10): lo que se descargue después es este fichero.
+      try {
+        await congelarPdfFacturaEmitida(creada);
+      } catch (error) {
+        avisar(`Factura ${numero} creada, pero no se pudo guardar su PDF emitido (se guardará la primera vez que se abra)`, error);
+      }
+
       try {
         if (form.visita_id) {
           await notaSistema(form.visita_id, `Factura ${numero} creada por ${nombreUsuarioActual}`);
@@ -525,6 +596,12 @@ export function FacturaForm({
       );
       return;
     }
+    if (form.tipo === 'rectificativa' && facturaOriginal) {
+      if (!rectificativasPrevias || !filasRect)
+        return toast.error('Cargando las rectificativas anteriores, vuelve a intentarlo en un momento.');
+      const errorRect = validarRectificacionParcial(facturaOriginal.lineas, previasLineas, seleccionRect);
+      if (errorRect) return toast.error(errorRect);
+    }
     if (!emitida) {
       // Datos mínimos de una factura (FR y ES): fecha, cliente y su dirección.
       if (!form.fecha_factura) return toast.error('Falta la fecha de la factura.');
@@ -544,7 +621,8 @@ export function FacturaForm({
   const handleDescargarPdf = async () => {
     if (!factura) return;
     try {
-      await conAvisoDescarga(() => generarPdfFactura(factura), toast);
+      const aviso = await conAvisoDescarga(() => descargarPdfFactura(factura), toast);
+      if (aviso) toast.warning(`PDF descargado, pero no se pudo guardar como emitido: ${aviso}`);
     } catch (err) {
       toast.error(mensajeError(err, 'No se pudo generar el PDF'));
     }
@@ -781,9 +859,8 @@ export function FacturaForm({
                 {rectificativasPrevias.map((r) => r.numero ?? 'S/N').join(', ')}
               </p>
               <p className="text-xs text-amber-700">
-                Las líneas de abajo son el reverso íntegro de la factura original, sin descontar lo que esas
-                rectificativas anteriores ya corrigieron. Revisa y ajusta las líneas a mano para que reflejen solo
-                el saldo que realmente queda por rectificar.
+                Lo que ya corrigieron está descontado: abajo solo se puede rectificar lo que queda pendiente de cada
+                línea.
               </p>
             </section>
           )}
@@ -794,6 +871,65 @@ export function FacturaForm({
             </p>
             {emitida ? (
               <p className="text-sm text-gray-500">Las líneas de una factura emitida no se pueden modificar (se ven en la vista previa).</p>
+            ) : facturaOriginal ? (
+              <div className="flex flex-col gap-2">
+                <p className="text-xs text-gray-500">
+                  Marca las líneas que se rectifican y cuánto: una cantidad, o un importe sin IVA (sale como rebaja de
+                  esa partida). Por defecto, todo lo pendiente.
+                </p>
+                {!filasRect && <p className="text-sm text-gray-400">Cargando…</p>}
+                {filasRect &&
+                  facturaOriginal.lineas.map((l, indice) => {
+                    const pendiente = pendientesRect[indice];
+                    if (!pendiente?.rectificable) return null;
+                    const fila = filasRect[indice];
+                    return (
+                      <div
+                        key={indice}
+                        className="border border-gray-200 rounded-sm px-3 py-2 flex flex-wrap items-end gap-3"
+                      >
+                        <label className="flex items-start gap-2 flex-1 min-w-[200px] text-sm text-gray-800">
+                          <input
+                            type="checkbox"
+                            className="mt-1"
+                            checked={!!fila?.activa}
+                            onChange={(e) => cambiarFilaRect(indice, { activa: e.target.checked })}
+                          />
+                          <span className="min-w-0">
+                            <span className="block font-medium truncate">{l.designacion || `Línea ${indice + 1}`}</span>
+                            <span className="block text-xs text-gray-400">
+                              Pendiente: {pendiente.cantidad} × {formatearPrecio(l.precio_unit)} ={' '}
+                              {formatearPrecio(pendiente.importe)} sin IVA
+                            </span>
+                          </span>
+                        </label>
+                        {fila?.activa && (
+                          <>
+                            <Select
+                              label="Rectificar"
+                              options={[
+                                { value: 'cantidad', label: 'Cantidad' },
+                                { value: 'importe', label: 'Importe sin IVA' },
+                              ]}
+                              value={fila.modo}
+                              onChange={(e) => cambiarFilaRect(indice, { modo: e.target.value as ModoRectificacion })}
+                              className="w-40"
+                            />
+                            <ImporteInput
+                              label={fila.modo === 'cantidad' ? 'Cantidad' : 'Importe (€)'}
+                              value={fila.valor}
+                              onChange={(valor) => cambiarFilaRect(indice, { valor })}
+                              className="w-32"
+                            />
+                          </>
+                        )}
+                      </div>
+                    );
+                  })}
+                {filasRect && pendientesRect.every((x) => !x.rectificable) && (
+                  <p className="text-sm text-gray-500">Esta factura ya está rectificada del todo.</p>
+                )}
+              </div>
             ) : (
             <LineasEditor
               lineas={form.lineas}

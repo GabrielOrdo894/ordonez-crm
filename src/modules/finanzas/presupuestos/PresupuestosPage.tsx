@@ -52,7 +52,11 @@ import {
   SELECT_FACTURAS_COBRO,
   type FacturaParaCobro,
 } from './estadoCobro';
-import { descargarDocumentoFirmado } from '../../../lib/documenso';
+import {
+  descargarDocumentoFirmado,
+  cancelarFirmasPendientes,
+  tieneFirmaPendiente,
+} from '../../../lib/documenso';
 import { invalidarPresupuesto, marcarVersionEnCursoAceptada } from './versionesAcciones';
 import { normalizarNombre } from '../../clientes/types';
 
@@ -204,17 +208,27 @@ export default function PresupuestosPage() {
     [presupuestosSinOrdenar],
   );
 
+  // Avisa sin bloquear si Documenso no pudo cancelar algún enlace de firma (2026-12-10).
+  const avisarCancelacionFirma = (avisos: string[]) => {
+    if (avisos.length > 0)
+      toast.warning(
+        `No se pudo cancelar el enlace de firma en Documenso (cancélalo a mano): ${avisos.join(' · ')}`,
+      );
+  };
+
   const eliminarMutation = useMutation({
-    mutationFn: async (id: string) => {
+    mutationFn: async (p: Presupuesto) => {
       const { error } = await supabase
         .from('presupuestos')
         .update({ eliminado_en: new Date().toISOString(), eliminado_por: nombreUsuarioActual })
-        .eq('id', id);
+        .eq('id', p.id);
       if (error) throw error;
+      return cancelarFirmasPendientes([p], 'Presupuesto eliminado en el CRM');
     },
-    onSuccess: () => {
+    onSuccess: (avisos) => {
       queryClient.invalidateQueries({ queryKey: ['presupuestos'] });
       toast.success('Presupuesto movido a la papelera');
+      avisarCancelacionFirma(avisos);
     },
     onError: (error) => toast.error(error.message),
   });
@@ -246,10 +260,14 @@ export default function PresupuestosPage() {
       await registrarEvento('presupuesto', p.id, `Marcado como ${estado}`);
       await registrarEtapaPresupuestoConBackfill(estado, p.id);
       await sincronizarPipelineCliente(p.cliente_tel);
+      return estado === 'Rechazado'
+        ? cancelarFirmasPendientes([p], 'Presupuesto rechazado')
+        : [];
     },
-    onSuccess: (_data, { p }) => {
+    onSuccess: (avisos, { p }) => {
       invalidarPresupuesto(queryClient, p.id);
       toast.success('Estado actualizado');
+      avisarCancelacionFirma(avisos);
     },
     onError: (error, { p }) => {
       invalidarPresupuesto(queryClient, p.id);
@@ -264,11 +282,16 @@ export default function PresupuestosPage() {
         .update({ eliminado_en: new Date().toISOString(), eliminado_por: nombreUsuarioActual })
         .in('id', ids as string[]);
       if (error) throw error;
+      return cancelarFirmasPendientes(
+        (presupuestos ?? []).filter((p) => (ids as string[]).includes(p.id)),
+        'Presupuesto eliminado en el CRM',
+      );
     },
-    onSuccess: (_data, ids) => {
+    onSuccess: (avisos, ids) => {
       queryClient.invalidateQueries({ queryKey: ['presupuestos'] });
       toast.success(`${ids.length} presupuesto(s) movido(s) a la papelera`);
       limpiar();
+      avisarCancelacionFirma(avisos);
     },
     onError: (error) => toast.error(error.message),
   });
@@ -302,11 +325,18 @@ export default function PresupuestosPage() {
           registrarEtapaPresupuestoConBackfill(estado, presupuestoId),
         ),
       );
+      return estado === 'Rechazado'
+        ? cancelarFirmasPendientes(
+            (presupuestos ?? []).filter((p) => (ids as string[]).includes(p.id)),
+            'Presupuesto rechazado',
+          )
+        : [];
     },
-    onSuccess: (_data, { ids }) => {
+    onSuccess: (avisos, { ids }) => {
       (ids as string[]).forEach((presupuestoId) => invalidarPresupuesto(queryClient, presupuestoId));
       toast.success('Estado actualizado');
       limpiar();
+      avisarCancelacionFirma(avisos);
     },
     onError: (error) => toast.error(error.message),
   });
@@ -389,22 +419,18 @@ export default function PresupuestosPage() {
   }, [presupuestos]);
 
   const handleEliminar = async (p: Presupuesto) => {
-    // Papelerizar filtra `eliminado_en is null` en documenso-webhook (mismo criterio que las
-    // demás lecturas activas) — si el cliente firma después usando el enlace ya enviado, el
-    // webhook no encuentra el presupuesto y la firma se pierde en silencio, sin que este diálogo
-    // avisara de nada (a diferencia de purgar definitivamente desde /papelera, que sí lo hace).
-    // Hallazgo real, auditoría 2026-09-21.
-    const avisoFirma =
-      p.documenso_envelope_id && !p.firmado
-        ? ' Este presupuesto tiene un enlace de firma enviado y sin firmar todavía — si el cliente firma después de moverlo a la papelera, la firma no se registrará.'
-        : '';
+    // Desde 2026-12-10 el enlace de firma pendiente se cancela en Documenso al mover el presupuesto
+    // a la papelera (antes seguía vivo y la firma se perdía en silencio, auditoría 2026-09-21).
+    const avisoFirma = tieneFirmaPendiente(p)
+      ? ' Su enlace de firma pendiente se cancelará en Documenso: si lo restauras, habrá que generar uno nuevo.'
+      : '';
     if (
       !(await confirmar(
         `¿Eliminar el presupuesto ${p.numero ?? ''}? Se moverá a la Papelera.${avisoFirma}`,
       ))
     )
       return;
-    eliminarMutation.mutate(p.id);
+    eliminarMutation.mutate(p);
   };
 
   const handleDescargarFirmado = async (p: Presupuesto, clase: 'firmado' | 'certificado') => {
@@ -663,12 +689,10 @@ export default function PresupuestosPage() {
             variant: 'danger',
             onClick: async () => {
               const seleccionados = (presupuestos ?? []).filter((p) => seleccion.has(p.id));
-              const conFirmaPendiente = seleccionados.filter(
-                (p) => p.documenso_envelope_id && !p.firmado,
-              ).length;
+              const conFirmaPendiente = seleccionados.filter(tieneFirmaPendiente).length;
               const avisoFirma =
                 conFirmaPendiente > 0
-                  ? ` ${conFirmaPendiente} de ellos tiene un enlace de firma enviado y sin firmar — si el cliente firma después, esa firma no se registrará.`
+                  ? ` ${conFirmaPendiente} de ellos tiene un enlace de firma pendiente: se cancelará en Documenso.`
                   : '';
               if (
                 !(await confirmar(

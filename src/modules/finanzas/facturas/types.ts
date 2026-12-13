@@ -71,6 +71,10 @@ export type Factura = {
   fraccion_tva_exigible?: number | null;
   eliminado_en?: string | null;
   eliminado_por?: string | null;
+  // PDF tal como se emitió (2026-12-10), en el bucket privado facturas-emitidas. Ver
+  // src/lib/pdfFacturaCongelado.ts.
+  pdf_congelado_path?: string | null;
+  pdf_congelado_en?: string | null;
 };
 
 export type NuevaFactura = Omit<Factura, 'id' | 'created_at'>;

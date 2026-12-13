@@ -87,6 +87,39 @@ export async function enviarPresupuestoAFirmar(
   return { signingUrl: data.signingUrl, envelopeId: data.envelopeId };
 }
 
+type PresupuestoConFirma = Pick<Presupuesto, 'id' | 'numero' | 'firmado' | 'documenso_envelope_id' | 'documenso_estado'>;
+
+/** true si el presupuesto tiene un enlace de firma de Documenso vivo (enviado y sin firmar). */
+export function tieneFirmaPendiente(p: PresupuestoConFirma): boolean {
+  return (
+    !!p.documenso_envelope_id &&
+    !p.firmado &&
+    p.documenso_estado !== 'COMPLETED' &&
+    p.documenso_estado !== 'CANCELADO'
+  );
+}
+
+/**
+ * Cancela en Documenso el enlace de firma pendiente de cada presupuesto (al rechazarlo o mandarlo a la
+ * papelera, 2026-12-10). Nunca lanza: devuelve un texto de aviso por cada fallo para que quien llama
+ * lo enseñe con un toast sin deshacer el cambio de estado ya hecho.
+ */
+export async function cancelarFirmasPendientes(presupuestos: PresupuestoConFirma[], motivo: string): Promise<string[]> {
+  const avisos: string[] = [];
+  for (const p of presupuestos.filter(tieneFirmaPendiente)) {
+    try {
+      const { data, error } = await supabase.functions.invoke('documenso-crear-envelope', {
+        body: { accion: 'cancelar', presupuestoId: p.id, motivo },
+      });
+      if (error) throw new Error(await mensajeError(error));
+      if (data?.error) throw new Error(data.error);
+    } catch (err) {
+      avisos.push(`${p.numero ?? 'Presupuesto'}: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+  return avisos;
+}
+
 /** Descarga el PDF firmado o el certificado de firma ("attestation") de Documenso de un presupuesto
  * firmado. La Edge Function `documenso-descargar` los guarda en Storage la primera vez y devuelve
  * un enlace temporal que ya lleva el nombre de fichero (Content-Disposition). */

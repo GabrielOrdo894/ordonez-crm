@@ -1,16 +1,12 @@
 import { useEffect, useState } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, CalendarClock, ExternalLink, ShieldCheck } from 'lucide-react';
 import { Button } from '../../components/ui/Button';
 import { Input } from '../../components/ui/Input';
 import { Select } from '../../components/ui/Select';
 import { InfoTooltip } from '../../components/ui/InfoTooltip';
-import { supabase } from '../../lib/supabase';
-import { guardarConfigDatos } from '../../lib/empresaConfig';
-import { useToast } from '../../hooks/useToast';
-import { useFiscalConfig } from './useFiscalConfig';
-import { useEcheances } from './useEcheances';
-import { generarEcheances } from './calculos';
+import { useAssuranceDecennale } from './useAssuranceDecennale';
+import { calendarioGenerado as estaGenerado, useCalendarioFiscal } from './useCalendarioFiscal';
+import { formatearPrecio } from '../finanzas/lineas';
 import { fmtFecha } from './format';
 import { Faq } from './Faq';
 import { ResumenTitular } from './ResumenTitular';
@@ -24,6 +20,7 @@ const TIPO_LABEL: Record<string, string> = {
   DEPOT_COMPTES: 'Depósito de cuentas anuales en el Greffe',
   ASAMBLEA: 'Aprobación de cuentas del socio único',
   COTISATIONS_TNS: 'Régularisation de cotisations TNS del gérant',
+  COTISATIONS_PROVISIONALES: 'Pago provisional de cotisations TNS (URSSAF)',
   DECLARACION_IR_GERANT: 'Declaración de la renta personal del gérant',
   OTRO: 'Otro trámite',
 };
@@ -36,40 +33,7 @@ function diasRestantes(fecha: string) {
 }
 
 const ANIO_ACTUAL = new Date().getFullYear();
-const ANIOS = [ANIO_ACTUAL, ANIO_ACTUAL + 1];
-
-// La assurance décennale es una póliza (fecha mutable, no una fórmula calendario como el resto de
-// échéances) — no hay forma de calcular su vencimiento, así que se guarda a mano en
-// empresa_config.datos en vez de generarse como échéance (auditoría 2026-08-12: no estaba
-// trackeada en ningún sitio del CRM, pese a ser obligatoria para operar como constructora en FR).
-function useAssuranceDecennale() {
-  const queryClient = useQueryClient();
-  const toast = useToast();
-
-  const { data, isLoading, error } = useQuery({
-    queryKey: ['empresa_config', 'assurance_decennale'],
-    queryFn: async () => {
-      const { data, error } = await supabase.from('empresa_config').select('datos').eq('id', 1).single();
-      if (error) throw error;
-      return ((data?.datos as { assurance_decennale_vencimiento?: string })?.assurance_decennale_vencimiento) ?? null;
-    },
-  });
-  useEffect(() => {
-    if (error) toast.error(`No se pudo cargar la assurance décennale: ${error.message}`);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [error]);
-
-  const guardar = useMutation({
-    mutationFn: async (vencimiento: string) => guardarConfigDatos({ assurance_decennale_vencimiento: vencimiento || null }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['empresa_config', 'assurance_decennale'] });
-      toast.success('Vencimiento guardado');
-    },
-    onError: (error) => toast.error(error.message),
-  });
-
-  return { vencimiento: data ?? null, cargando: isLoading, guardar: guardar.mutate, guardando: guardar.isPending };
-}
+const PRIMER_EJERCICIO = 2026;
 
 function AssuranceDecennaleCard() {
   const { vencimiento, guardar, guardando } = useAssuranceDecennale();
@@ -116,13 +80,17 @@ function AssuranceDecennaleCard() {
 
 export function TabCalendario() {
   const [anio, setAnio] = useState(ANIO_ACTUAL);
-  const { config } = useFiscalConfig();
-  const { echeances, generar, generando, marcarCompletada } = useEcheances();
+  const { echeances, generar, generando, marcarCompletada, nuevasDe, importeDe } = useCalendarioFiscal();
+
+  // Todos los años desde el primer ejercicio hasta el siguiente al actual, más cualquiera que ya tenga
+  // échéances (2026-12-10: antes solo el actual y el siguiente).
+  const anioMaximo = Math.max(ANIO_ACTUAL + 1, ...echeances.map((e) => Number(e.fecha_limite.slice(0, 4))));
+  const anios = Array.from({ length: anioMaximo - PRIMER_EJERCICIO + 1 }, (_, i) => PRIMER_EJERCICIO + i);
 
   const delAnio = echeances.filter((e) => e.fecha_limite.startsWith(String(anio)));
   // Generar 2026 crea también échéances con fecha de 2027 (CA3 de diciembre, solde del IS, liasse…):
   // mirar solo la fecha impedía generar nunca el calendario de 2027 (auditoría fiscal 2026-10-09).
-  const calendarioGenerado = echeances.some((e) => e.tipo === 'CA3' && e.titulo.endsWith(` ${anio}`));
+  const calendarioGenerado = estaGenerado(echeances, anio);
 
   const pendientes = echeances
     .filter((e) => !e.completada)
@@ -148,15 +116,19 @@ export function TabCalendario() {
         <InfoTooltip>
           Genera automáticamente las 12 declaraciones mensuales de TVA (CA3) del año elegido más las échéances
           anuales (acomptes e IS, CFE, liasse fiscale, depósito de cuentas, aprobación de cuentas, régularisation TNS
-          y declaración de la renta del gérant). Marca cada una como hecha con la casilla — queda registrado con
-          fecha y no vuelve a aparecer como pendiente en el Dashboard.
+          y declaración de la renta del gérant) y, desde 2027, los pagos provisionales de cotisations TNS a la URSSAF.
+          El del año en curso se genera solo al abrir Fiscalidad y, desde el 1 de diciembre, también el del año
+          siguiente. Los importes son estimaciones del CRM (CA3 desde el libro o lo ya declarado, acomptes y solde
+          de IS, CFE si está configurada, cotisations). Siete días antes de cada vencimiento llega un email de aviso.
+          Marca cada una como hecha con la casilla — queda registrado con fecha y no vuelve a aparecer como pendiente
+          en el Dashboard.
         </InfoTooltip>
       </div>
       <AssuranceDecennaleCard />
       <div className="flex items-center justify-between">
-        <Select label="Año" options={ANIOS.map((a) => ({ value: String(a), label: String(a) }))} value={String(anio)} onChange={(e) => setAnio(Number(e.target.value))} className="w-32" />
+        <Select label="Año" options={anios.map((a) => ({ value: String(a), label: String(a) }))} value={String(anio)} onChange={(e) => setAnio(Number(e.target.value))} className="w-32" />
         {!calendarioGenerado && (
-          <Button onClick={() => generar(generarEcheances(anio, config))} disabled={generando}>
+          <Button onClick={() => generar(nuevasDe(anio))} disabled={generando}>
             {generando ? 'Generando...' : `Generar calendario fiscal ${anio}`}
           </Button>
         )}
@@ -178,6 +150,7 @@ export function TabCalendario() {
               // — antes esta vista marcaba "Urgente" con <7 para cualquier tipo, así que una
               // échéance podía aparecer urgente aquí sin haber generado aún el aviso del Dashboard,
               // o viceversa (bug real corregido 2026-08-18).
+              const importe = importeDe(e);
               const urgente = !e.completada && dias >= 0 && dias < (e.tipo === 'CA3' ? 7 : 14);
               return (
                 <div key={e.id} className="flex items-center gap-3 border border-gray-100 rounded-sm px-3 py-2">
@@ -190,6 +163,12 @@ export function TabCalendario() {
                     <p className={`text-sm ${e.completada ? 'text-gray-400 line-through' : 'text-gray-900'}`}>{e.titulo}</p>
                     <p className="text-xs text-gray-400">{TIPO_LABEL[e.tipo] ?? e.tipo}{e.notas ? ` — ${e.notas}` : ''}</p>
                   </div>
+                  {importe != null && (
+                    <span className="text-xs text-gray-700 shrink-0 text-right" title="Estimación del CRM, no el importe oficial">
+                      {formatearPrecio(importe)}
+                      <span className="block text-[10px] uppercase tracking-wide text-amber-700">estimado</span>
+                    </span>
+                  )}
                   <span className="text-xs text-gray-500 shrink-0">{e.organismo}</span>
                   <span className="text-xs text-gray-700 font-medium shrink-0 flex items-center gap-1">
                     <CalendarClock size={12} />
@@ -256,7 +235,7 @@ export function TabCalendario() {
           },
           {
             q: '¿Puedo generar el calendario de más de un año?',
-            a: 'Sí, cambia el selector "Año" y pulsa "Generar calendario fiscal" para ese año — cada año se genera de forma independiente (12 CA3 + échéances anuales propias) y puedes tener varios años generados a la vez, consultables cambiando el selector.',
+            a: 'Sí, cambia el selector "Año" y pulsa "Generar calendario fiscal" para ese año — cada año se genera de forma independiente (12 CA3 + échéances anuales propias) y puedes tener varios años generados a la vez, consultables cambiando el selector. No hace falta para el año en curso ni, desde el 1 de diciembre, para el siguiente: se generan solos al abrir Fiscalidad. Generar dos veces el mismo año no duplica nada.',
           },
         ]}
       />
