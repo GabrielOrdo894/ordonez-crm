@@ -1422,3 +1422,20 @@ unirse a `main`. Las migraciones de Finanzas/Contabilidad y 5 Edge Functions ya 
   …120400 y …120402) y desplegadas `avisos-fiscales` (nueva, cron 06:15 UTC) y `documenso-crear-envelope`.
 - Regla: antes de dar por publicado un cambio, comprobar que no queda trabajo en ramas o worktrees sin unir
   (`git log main..<rama>`).
+
+## 2026-12-13 — Rediseño de Facturas (propuesta 1) y Proveedores (propuesta 2)
+
+- **Facturas** (`FacturasPage.tsx`, `TablaFacturasDeuda.tsx`, `antiguedadDeuda.ts` con tests): diseño «Antigüedad de
+  deuda». Franja por tramos (aún no vence · 1–7 · 8–30 · más de 30 días) que filtra la tabla; vistas Por cobrar /
+  Todas / Cobradas / Rectificativas (sustituyen al filtro por estado) y FR + ES / Francia / España. En «Por cobrar»
+  la tabla va agrupada por tramo con subtotal. El saldo sale de `saldosPendientes` (pagos no anulados y
+  rectificativas), «cobrado en el mes» de `pagos_factura` y los puntos 1/3–3/3 de `recordatorios_pago` (solo los
+  automáticos, con `paso`). Se mantienen tipo, fechas, ZIP, selección múltiple, menú de fila y Previsión de cobros;
+  el detalle sigue siendo `DocumentoDetalleInline`. Los KPI pasan a una línea de resumen (facturado FR/ES incluido).
+  Sin la animación FLIP del diseño (CLAUDE.md prohíbe animaciones decorativas) y sin orden por columnas.
+- **Proveedores** (`ProveedoresPage.tsx`, `ProveedorPreview.tsx`, `directorio.ts` con tests): directorio de tarjetas
+  con Llamar (tel:), WhatsApp (wa.me) y Email (mailto:), gasto del año y último gasto (solo gastos pagados), aviso de
+  datos que faltan. No hay campo «oficio»: las secciones salen de la cuenta contable habitual con los grupos del
+  selector de Gastos (`GRUPOS_CATEGORIA`) más «Sin cuenta habitual». Sin «contacto» en la BD: la tarjeta muestra la
+  dirección. Ficha nueva con cifras del año, gasto por mes, datos fiscales y últimos gastos con justificante. Se
+  mantienen exportar CSV (con la cuenta habitual), ZIP, papelera y borrado masivo (casilla en cada tarjeta).
