@@ -3,35 +3,19 @@ import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Image as ImageIcon,
-  LayoutTemplate,
-  Building2,
-  Landmark,
-  FileText,
-  Wallet,
-  Heart,
-  Percent,
-  Star,
   Sliders,
-  CalendarClock,
-  Receipt,
   CalendarRange,
   FileImage,
-  Palette,
   Check,
   Sun,
   Moon,
   SunMoon,
-  BookOpen,
-  Bell,
-  ChevronDown,
-  Sparkles,
-  CalendarCheck,
-  Ban,
-  Banknote,
-  ListChecks,
-  Gift,
+  Gauge,
+  Lock,
+  ChevronRight,
+  Trash2,
 } from 'lucide-react';
-import { NavLink } from 'react-router-dom';
+import { NavLink, useNavigate, useSearchParams } from 'react-router-dom';
 import { supabase } from '../../lib/supabase';
 import { useToast } from '../../hooks/useToast';
 import { useConfirmar } from '../../hooks/useConfirm';
@@ -46,90 +30,29 @@ import { CatalogoLineasSection } from './CatalogoLineasSection';
 import { DirectricesSection } from './DirectricesSection';
 import { CatalogosVisitasSection } from './CatalogosVisitasSection';
 import { CondicionesPagoEditor } from '../finanzas/CondicionesPagoEditor';
-import { iniciarConexionGoogleCalendar, iniciarConexionGmail } from '../../lib/googleCalendar';
+import { formatearPrecioEntero } from '../finanzas/lineas';
 import { useFiscalConfig } from '../fiscalidad/useFiscalConfig';
 import { notificarCambioConfig } from '../../lib/notificaciones';
+import { registrarCambiosConfig, type ParCampo } from '../../lib/registroCambiosConfig';
 import { guardarConfigDatos } from '../../lib/empresaConfig';
 import { useHidratarUnaVez } from '../../hooks/useHidratarUnaVez';
 import { pathEmpresaDesdeUrl } from './storagePaths';
-import type { LucideIcon } from 'lucide-react';
-
-type BloqueNav = { id: string; label: string; icon: LucideIcon };
-type GrupoNav = { id: string; label: string; icon: LucideIcon; items: BloqueNav[] };
-
-// Los 13(+1) bloques de siempre, agrupados en categorías grandes para que la navegación no
-// sea una lista plana interminable — cada grupo se despliega en el acordeón mostrando sus
-// secciones. Ningún bloque cambia de comportamiento, solo se reorganiza cómo se llega a él.
-const GRUPOS_NAV: GrupoNav[] = [
-  {
-    id: 'grupo-apariencia',
-    label: 'Apariencia y marca',
-    icon: Palette,
-    items: [
-      { id: 'bloque-apariencia', label: 'Apariencia', icon: Palette },
-      { id: 'bloque-logo', label: 'Logo', icon: ImageIcon },
-      { id: 'bloque-plantillas', label: 'Plantillas', icon: LayoutTemplate },
-    ],
-  },
-  {
-    id: 'grupo-empresa',
-    label: 'Datos de la empresa',
-    icon: Building2,
-    items: [
-      { id: 'bloque-espana', label: 'España', icon: Building2 },
-      { id: 'bloque-francia', label: 'Francia', icon: Landmark },
-      { id: 'bloque-fiscal', label: 'Fechas fiscales', icon: Receipt },
-    ],
-  },
-  {
-    id: 'grupo-documentos',
-    label: 'Documentos',
-    icon: FileText,
-    items: [
-      { id: 'bloque-condiciones-pago', label: 'Condiciones de pago', icon: Wallet },
-      { id: 'bloque-catalogo-lineas', label: 'Catálogo de líneas', icon: BookOpen },
-      { id: 'bloque-tc', label: 'Términos y condiciones', icon: FileText },
-      { id: 'bloque-gracias', label: 'Mensaje de agradecimiento', icon: Heart },
-    ],
-  },
-  {
-    id: 'grupo-comercial',
-    label: 'Comercial',
-    icon: Percent,
-    items: [
-      { id: 'bloque-fidelidad', label: 'Descuento por fidelidad', icon: Percent },
-      { id: 'bloque-resenas', label: 'Recordatorio de reseña', icon: Star },
-      { id: 'bloque-referidos', label: 'Programa de referidos', icon: Gift },
-    ],
-  },
-  {
-    id: 'grupo-integraciones',
-    label: 'Integraciones y notificaciones',
-    icon: CalendarClock,
-    items: [
-      { id: 'bloque-gcal', label: 'Google Calendar', icon: CalendarClock },
-      { id: 'bloque-notificaciones', label: 'Notificaciones de visitas', icon: Bell },
-      { id: 'bloque-catalogos-visitas', label: 'Catálogos de Visitas', icon: ListChecks },
-      { id: 'bloque-banco', label: 'Sincronización bancaria', icon: Banknote },
-    ],
-  },
-  {
-    id: 'grupo-ia',
-    label: 'IA y mensajes de clientes',
-    icon: Sparkles,
-    items: [
-      { id: 'bloque-directrices', label: 'Directrices para la IA', icon: Sparkles },
-      { id: 'bloque-uso-ia', label: 'Presupuesto mensual de IA', icon: Sparkles },
-      { id: 'bloque-disponibilidad', label: 'Disponibilidad de visitas', icon: CalendarCheck },
-      { id: 'bloque-lista-negra', label: 'Lista negra de emails', icon: Ban },
-    ],
-  },
-];
-
-const BLOQUES_NAV: BloqueNav[] = GRUPOS_NAV.flatMap((g) => g.items);
-const GRUPO_DE_BLOQUE: Record<string, string> = Object.fromEntries(
-  GRUPOS_NAV.flatMap((g) => g.items.map((item) => [item.id, g.id])),
-);
+import {
+  ALIAS_SECCION,
+  CENTRO_CONTROL,
+  GRUPOS_AJUSTES,
+  GRUPO_DE_SECCION,
+  crearIndiceBusqueda,
+  seccionPorId,
+  type EntradaBusqueda,
+} from './ajustesNav';
+import { BUSQUEDA_DATOS_EMPRESA, ENTIDAD_VACIA, contarDatosQueFaltan, type EntidadPais } from './datosEmpresa';
+import { DatosEmpresaFicha } from './DatosEmpresaFicha';
+import { CentroControl } from './CentroControl';
+import { RegistroCambiosSection } from './RegistroCambiosSection';
+import { IntegracionesHub } from './IntegracionesHub';
+import { BuscadorAjustes } from './BuscadorAjustes';
+import { useBancoConectado, useEstadoIntegraciones, useGoogleConfig, useRecuentoPapelera } from './useEstadoAjustes';
 
 const MESES_FISCAL = [
   { value: '1', label: 'Enero' }, { value: '2', label: 'Febrero' }, { value: '3', label: 'Marzo' },
@@ -137,41 +60,6 @@ const MESES_FISCAL = [
   { value: '7', label: 'Julio' }, { value: '8', label: 'Agosto' }, { value: '9', label: 'Septiembre' },
   { value: '10', label: 'Octubre' }, { value: '11', label: 'Noviembre' }, { value: '12', label: 'Diciembre' },
 ];
-
-type EntidadPais = {
-  razon_social: string;
-  nombre_titular: string;
-  identificador: string;
-  identificador_extra: string;
-  // SIREN (9 dígitos, RCS) — solo Francia, distinto del SIRET de `identificador` (14 dígitos).
-  siren: string;
-  direccion: string;
-  telefono: string;
-  email: string;
-  web: string;
-  banco: string;
-  iban: string;
-  bic: string;
-  seguro: string;
-  num_attestation: string;
-};
-
-const ENTIDAD_VACIA: EntidadPais = {
-  razon_social: '',
-  nombre_titular: '',
-  identificador: '',
-  identificador_extra: '',
-  siren: '',
-  direccion: '',
-  telefono: '',
-  email: '',
-  web: '',
-  banco: '',
-  iban: '',
-  bic: '',
-  seguro: '',
-  num_attestation: '',
-};
 
 const MODOS_TC = [
   { value: 'bilingue', label: 'Bilingüe (ES/FR según idioma del documento)' },
@@ -185,72 +73,28 @@ const TAMANOS_TC = [
   { value: 'muy_grande', label: 'Muy grande' },
 ];
 
-type BloquePaisProps = {
-  titulo: string;
-  datos: EntidadPais;
-  onChange: (cambios: Partial<EntidadPais>) => void;
-  labelIdentificador: string;
-  labelIdentificadorExtra: string;
-  // Solo Francia — SIREN (RCS), el número que citan los documentos societarios (décisions, PV,
-  // compte courant), distinto del SIRET de `identificador`. Sin esta etiqueta no se muestra el
-  // campo (España no lo necesita).
-  labelSiren?: string;
-  onGuardar: () => void;
-  guardando: boolean;
+type DatosConfig = {
+  logo_url?: string;
+  es?: Partial<EntidadPais>;
+  fr?: Partial<EntidadPais>;
+  fidelidad?: { umbral?: number; porcentaje?: number; importeFijo?: number };
+  resenas?: { activo?: boolean; diasEspera?: number; enlace?: string };
+  referidos?: { activo?: boolean; descuentoReferente?: number; descuentoReferido?: number };
+  condicionesPago?: {
+    delaiEs?: string;
+    delaiFr?: string;
+    penalizacionEs?: string;
+    penalizacionFr?: string;
+    medioEs?: string;
+    medioFr?: string;
+  };
+  notificaciones_visita_emails_extra?: string[];
+  solicitudes_emails_excluidos?: string[];
+  sincronizacionBanco?: { proveedor?: string; iban?: string; notas?: string };
 };
 
-function BloquePais({ titulo, datos, onChange, labelIdentificador, labelIdentificadorExtra, labelSiren, onGuardar, guardando }: BloquePaisProps) {
-  return (
-    <section className="bg-surface border border-gray-200 rounded-sm p-4">
-      <div className="flex items-center justify-between border-b border-gray-200 pb-2 mb-3">
-        <p className="text-xs font-semibold uppercase tracking-widest text-brand">{titulo}</p>
-        <Button size="sm" onClick={onGuardar} disabled={guardando}>
-          {guardando ? 'Guardando...' : 'Guardar'}
-        </Button>
-      </div>
-
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        <Input label="Razón social" value={datos.razon_social} onChange={(e) => onChange({ razon_social: e.target.value })} />
-        <Input label="Nombre del titular" value={datos.nombre_titular} onChange={(e) => onChange({ nombre_titular: e.target.value })} />
-        <Input label={labelIdentificador} value={datos.identificador} onChange={(e) => onChange({ identificador: e.target.value })} />
-        <Input label={labelIdentificadorExtra} value={datos.identificador_extra} onChange={(e) => onChange({ identificador_extra: e.target.value })} />
-        {labelSiren && (
-          <Input
-            label={labelSiren}
-            value={datos.siren}
-            onChange={(e) => onChange({ siren: e.target.value })}
-            hint="Número de inmatriculation RCS citado en los documentos societarios (décisions, PV, compte courant) — distinto del SIRET de arriba."
-          />
-        )}
-        <div className="sm:col-span-2">
-          <Input label="Dirección" value={datos.direccion} onChange={(e) => onChange({ direccion: e.target.value })} />
-        </div>
-        <Input label="Teléfono" value={datos.telefono} onChange={(e) => onChange({ telefono: e.target.value })} />
-        <Input label="Email" value={datos.email} onChange={(e) => onChange({ email: e.target.value })} />
-        <Input label="Web" value={datos.web} onChange={(e) => onChange({ web: e.target.value })} />
-      </div>
-
-      <p className="text-xs font-semibold uppercase tracking-wide text-gray-400 mt-4 mb-2 border-t border-gray-200 pt-3">
-        Datos bancarios
-      </p>
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        <Input label="Banco" value={datos.banco} onChange={(e) => onChange({ banco: e.target.value })} />
-        <Input label="BIC / SWIFT" value={datos.bic} onChange={(e) => onChange({ bic: e.target.value })} />
-        <div className="sm:col-span-2">
-          <Input label="IBAN" value={datos.iban} onChange={(e) => onChange({ iban: e.target.value })} />
-        </div>
-      </div>
-
-      <p className="text-xs font-semibold uppercase tracking-wide text-gray-400 mt-4 mb-2 border-t border-gray-200 pt-3">
-        Seguro
-      </p>
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        <Input label="Aseguradora / seguro" value={datos.seguro} onChange={(e) => onChange({ seguro: e.target.value })} />
-        <Input label="Nº de attestation / póliza" value={datos.num_attestation} onChange={(e) => onChange({ num_attestation: e.target.value })} />
-      </div>
-    </section>
-  );
-}
+const INDICE_BUSQUEDA = crearIndiceBusqueda(BUSQUEDA_DATOS_EMPRESA);
+const CLASES_RESALTE = ['ring-2', 'ring-brand', 'ring-offset-4', 'ring-offset-app', 'rounded-sm', 'transition-shadow'];
 
 export default function ConfiguracionPage() {
   const toast = useToast();
@@ -258,13 +102,15 @@ export default function ConfiguracionPage() {
   const { user } = useAuth();
   const { tema, modo, zonaHorariaAuto, setTema, setModo, setZonaHorariaAuto } = useTema();
   const queryClient = useQueryClient();
-  const [bloqueActivo, setBloqueActivo] = useState(BLOQUES_NAV[0].id);
-  const [grupoAbierto, setGrupoAbierto] = useState(GRUPOS_NAV[0].id);
+  const navigate = useNavigate();
+  const [params, setParams] = useSearchParams();
+  const seccionPedida = params.get('seccion') ?? '';
+  const seccionNormalizada = ALIAS_SECCION[seccionPedida] ?? seccionPedida;
+  const bloqueActivo = seccionPorId(seccionNormalizada) ? seccionNormalizada : CENTRO_CONTROL;
+  const [resalte, setResalte] = useState<{ seccion: string; ajuste?: string; n: number } | null>(null);
   const [emailsNotificacion, setEmailsNotificacion] = useState<string[]>([]);
   const [emailsExcluidos, setEmailsExcluidos] = useState<string[]>([]);
   const [logoUrl, setLogoUrl] = useState('');
-  const [datosEs, setDatosEs] = useState<EntidadPais>(ENTIDAD_VACIA);
-  const [datosFr, setDatosFr] = useState<EntidadPais>(ENTIDAD_VACIA);
   const [tcEs, setTcEs] = useState('');
   const [tcFr, setTcFr] = useState('');
   const [tcEsOrientativo, setTcEsOrientativo] = useState('');
@@ -311,50 +157,10 @@ export default function ConfiguracionPage() {
     },
   });
 
-  // queryKey propia (no ['banco_conexiones']): ese la usa ConexionBancoPanel con otro select, y dos
-  // selects distintos bajo la misma clave se pisan la caché.
-  const { data: bancoConectado } = useQuery({
-    queryKey: ['banco_conexiones', 'hay-activa'],
-    queryFn: async () => {
-      const { count, error } = await supabase
-        .from('banco_conexiones')
-        .select('id', { count: 'exact', head: true })
-        .eq('estado', 'activa');
-      if (error) throw error;
-      return (count ?? 0) > 0;
-    },
-  });
-
-  const { data: googleConfig, refetch: refetchGoogleConfig, error: errorGoogleConfig } = useQuery({
-    queryKey: ['google_config'],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from('google_config')
-        .select(
-          'refresh_token, refresh_token_gmail, updated_at, integraciones_comprobadas_en, calendar_caido_desde, calendar_ultimo_error, gmail_token_caido_desde, gmail_token_ultimo_error, maps_caido_desde, maps_ultimo_error',
-        )
-        .eq('id', 1)
-        .maybeSingle();
-      if (error) throw error;
-      return data;
-    },
-  });
-
-  // Resultado de la comprobación de cada 30 min de automatizaciones-crm (2026-10-27): «Conectado»
-  // solo dice que hay un token guardado; esto dice si Google lo sigue aceptando.
-  const fechaHora = (iso: string) => new Date(iso).toLocaleString('es', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
-  const comprobacionIntegracion = (caidoDesde: string | null | undefined, ultimoError: string | null | undefined) => {
-    if (!googleConfig?.integraciones_comprobadas_en) return null;
-    const hora = fechaHora(googleConfig.integraciones_comprobadas_en);
-    if (caidoDesde) {
-      return (
-        <p className="text-xs text-red-600 mb-4">
-          Falla desde el {fechaHora(caidoDesde)}: {ultimoError ?? 'sin detalle'} (comprobado el {hora}).
-        </p>
-      );
-    }
-    return <p className="text-xs text-gray-400 mb-4">Funciona (comprobado el {hora}).</p>;
-  };
+  const { data: bancoConectado } = useBancoConectado();
+  const { refetch: refetchGoogleConfig, error: errorGoogleConfig } = useGoogleConfig();
+  const { caidas: integracionesCaidas, avisos: integracionesAviso } = useEstadoIntegraciones();
+  const { data: enPapelera } = useRecuentoPapelera();
 
   // Sin esto, un fallo al cargar dejaba la pantalla con valores por defecto/vacíos sin ningún
   // aviso — riesgo real de pulsar "Guardar" sobre un formulario vacío y sobrescribir datos reales
@@ -396,7 +202,15 @@ export default function ConfiguracionPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cargandoFiscal]);
 
+  const mesFiscal = (m: number) => MESES_FISCAL.find((x) => x.value === String(m))?.label ?? String(m);
   const guardarFechasFiscales = () => {
+    const paresFiscales: ParCampo[] = [
+      { ajuste: 'TVA — día límite mensual', antes: fiscalConfig('tva_deadline_dia', 21), despues: tvaDeadlineDia },
+      { ajuste: 'Acomptes IS — día límite', antes: fiscalConfig('acompte_is_dia', 15), despues: acompteIsDia },
+      { ajuste: 'CFE — día límite', antes: fiscalConfig('cfe_dia', 15), despues: cfeDia },
+      { ajuste: 'Solde IS — mes', antes: mesFiscal(fiscalConfig('solde_is_mes', 5)), despues: mesFiscal(soldeIsMes) },
+      { ajuste: 'Solde IS — día', antes: fiscalConfig('solde_is_dia', 15), despues: soldeIsDia },
+    ];
     guardarFiscal(
       [
         { clave: 'tva_deadline_dia', valor: tvaDeadlineDia, descripcion: 'Día del mes deadline CA3 (ajustar según SIREN)' },
@@ -409,6 +223,9 @@ export default function ConfiguracionPage() {
         onSuccess: () => {
           toast.success('Fechas fiscales guardadas');
           notificarCambioConfig(user, 'actualizó las fechas fiscales en Configuración.');
+          registrarCambiosConfig(user, 'bloque-fiscal', paresFiscales).then(() =>
+            queryClient.invalidateQueries({ queryKey: ['config_cambios'] }),
+          );
         },
         onError: (error: Error) => toast.error(error.message),
       },
@@ -419,28 +236,8 @@ export default function ConfiguracionPage() {
   // que los cambios de otros usuarios lleguen sin recargar), sin esta guarda cada refetch de fondo
   // pisaría lo que el usuario esté escribiendo ahora mismo en estos formularios.
   useHidratarUnaVez(config, (config) => {
-    const datos = (config.datos ?? {}) as {
-      logo_url?: string;
-      es?: Partial<EntidadPais>;
-      fr?: Partial<EntidadPais>;
-      fidelidad?: { umbral?: number; porcentaje?: number; importeFijo?: number };
-      resenas?: { activo?: boolean; diasEspera?: number; enlace?: string };
-      referidos?: { activo?: boolean; descuentoReferente?: number; descuentoReferido?: number };
-      condicionesPago?: {
-        delaiEs?: string;
-        delaiFr?: string;
-        penalizacionEs?: string;
-        penalizacionFr?: string;
-        medioEs?: string;
-        medioFr?: string;
-      };
-      notificaciones_visita_emails_extra?: string[];
-      solicitudes_emails_excluidos?: string[];
-      sincronizacionBanco?: { proveedor?: string; iban?: string; notas?: string };
-    };
+    const datos = (config.datos ?? {}) as DatosConfig;
     setLogoUrl(datos.logo_url ?? '');
-    setDatosEs({ ...ENTIDAD_VACIA, ...(datos.es ?? {}) });
-    setDatosFr({ ...ENTIDAD_VACIA, ...(datos.fr ?? {}) });
     setTcEs(config.tc_es ?? '');
     setTcFr(config.tc_fr ?? '');
     setTcEsOrientativo(config.tc_es_orientativo ?? '');
@@ -474,10 +271,16 @@ export default function ConfiguracionPage() {
   });
 
   const guardarDatos = guardarConfigDatos;
+  // Valores guardados en el servidor: el «antes» del registro de cambios.
+  const ds = (config?.datos ?? {}) as DatosConfig;
+  const anotar = (seccion: string, pares: ParCampo[]) => registrarCambiosConfig(user, seccion, pares);
+  const etiquetaDe = (opciones: { value: string; label: string }[], v: string | null | undefined) =>
+    opciones.find((o) => o.value === v)?.label ?? v;
 
   const alGuardar = (mensajeToast: string, mensajeNotificacion: string) => ({
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['empresa_config'] });
+      queryClient.invalidateQueries({ queryKey: ['config_cambios'] });
       toast.success(mensajeToast);
       notificarCambioConfig(user, mensajeNotificacion);
     },
@@ -492,6 +295,9 @@ export default function ConfiguracionPage() {
     mutationFn: async () => {
       const anterior = logoGuardado;
       await guardarDatos({ logo_url: logoUrl });
+      if (anterior !== logoUrl) {
+        await anotar('bloque-logo', [{ ajuste: 'Logo del CRM', antes: anterior ? 'Logo anterior' : '', despues: logoUrl ? 'Logo nuevo' : '' }]);
+      }
       const pathAnterior = anterior && anterior !== logoUrl ? pathEmpresaDesdeUrl(anterior) : null;
       if (pathAnterior) {
         const { error: errorBorrado } = await supabase.storage.from('empresa').remove([pathAnterior]);
@@ -499,16 +305,6 @@ export default function ConfiguracionPage() {
       }
     },
     ...alGuardar('Logo guardado', 'actualizó el logo del CRM en Configuración.'),
-  });
-
-  const guardarEsMutation = useMutation({
-    mutationFn: () => guardarDatos({ es: datosEs }),
-    ...alGuardar('Datos de España guardados', 'actualizó los datos de España (incluye cuenta bancaria) en Configuración.'),
-  });
-
-  const guardarFrMutation = useMutation({
-    mutationFn: () => guardarDatos({ fr: datosFr }),
-    ...alGuardar('Datos de Francia guardados', 'actualizó los datos de Francia (incluye cuenta bancaria) en Configuración.'),
   });
 
   const guardarTcMutation = useMutation({
@@ -525,6 +321,14 @@ export default function ConfiguracionPage() {
         })
         .eq('id', 1);
       if (error) throw error;
+      await anotar('bloque-tc', [
+        { ajuste: 'Modo de los T&C', antes: etiquetaDe(MODOS_TC, config?.tc_modo ?? 'bilingue'), despues: etiquetaDe(MODOS_TC, tcModo) },
+        { ajuste: 'Tamaño de letra de los T&C', antes: etiquetaDe(TAMANOS_TC, config?.tc_tamano ?? 'normal'), despues: etiquetaDe(TAMANOS_TC, tcTamano) },
+        { ajuste: 'T&C (español)', antes: config?.tc_es, despues: tcEs, tipo: 'texto-largo' },
+        { ajuste: 'T&C (français)', antes: config?.tc_fr, despues: tcFr, tipo: 'texto-largo' },
+        { ajuste: 'T&C orientativos (español)', antes: config?.tc_es_orientativo, despues: tcEsOrientativo, tipo: 'texto-largo' },
+        { ajuste: 'T&C orientativos (français)', antes: config?.tc_fr_orientativo, despues: tcFrOrientativo, tipo: 'texto-largo' },
+      ]);
     },
     ...alGuardar('Términos y condiciones guardados', 'actualizó los términos y condiciones en Configuración.'),
   });
@@ -536,13 +340,18 @@ export default function ConfiguracionPage() {
         .update({ mensaje_gracias_es: graciasEs, mensaje_gracias_fr: graciasFr })
         .eq('id', 1);
       if (error) throw error;
+      await anotar('bloque-gracias', [
+        { ajuste: 'Mensaje de agradecimiento (español)', antes: config?.mensaje_gracias_es, despues: graciasEs },
+        { ajuste: 'Mensaje de agradecimiento (français)', antes: config?.mensaje_gracias_fr, despues: graciasFr },
+      ]);
     },
     ...alGuardar('Mensaje de agradecimiento guardado', 'actualizó el mensaje de agradecimiento en Configuración.'),
   });
 
   const guardarCondicionesPagoMutation = useMutation({
-    mutationFn: () =>
-      guardarDatos({
+    mutationFn: async () => {
+      const cp = ds.condicionesPago ?? {};
+      await guardarDatos({
         condicionesPago: {
           delaiEs: condPagoDelaiEs,
           delaiFr: condPagoDelaiFr,
@@ -551,36 +360,74 @@ export default function ConfiguracionPage() {
           medioEs: condPagoMedioEs,
           medioFr: condPagoMedioFr,
         },
-      }),
+      });
+      await anotar('bloque-condiciones-pago', [
+        { ajuste: 'Plazo de pago (español)', antes: cp.delaiEs, despues: condPagoDelaiEs },
+        { ajuste: 'Plazo de pago (français)', antes: cp.delaiFr, despues: condPagoDelaiFr },
+        { ajuste: 'Penalización por retraso (español)', antes: cp.penalizacionEs, despues: condPagoPenalizacionEs },
+        { ajuste: 'Penalización por retraso (français)', antes: cp.penalizacionFr, despues: condPagoPenalizacionFr },
+        { ajuste: 'Medio de pago (español)', antes: cp.medioEs, despues: condPagoMedioEs },
+        { ajuste: 'Medio de pago (français)', antes: cp.medioFr, despues: condPagoMedioFr },
+      ]);
+    },
     ...alGuardar('Condiciones de pago guardadas', 'actualizó las condiciones de pago en Configuración.'),
   });
 
   const guardarFidelidadMutation = useMutation({
-    mutationFn: () =>
-      guardarDatos({ fidelidad: { umbral: fidelidadUmbral, porcentaje: fidelidadPorcentaje, importeFijo: fidelidadImporteFijo } }),
+    mutationFn: async () => {
+      await guardarDatos({ fidelidad: { umbral: fidelidadUmbral, porcentaje: fidelidadPorcentaje, importeFijo: fidelidadImporteFijo } });
+      const f = ds.fidelidad ?? {};
+      await anotar('bloque-fidelidad', [
+        { ajuste: 'Umbral de fidelidad', antes: formatearPrecioEntero(f.umbral ?? 10000), despues: formatearPrecioEntero(fidelidadUmbral) },
+        { ajuste: 'Descuento de fidelidad', antes: `${f.porcentaje ?? 10} %`, despues: `${fidelidadPorcentaje} %` },
+        { ajuste: 'Descuento fijo de fidelidad', antes: formatearPrecioEntero(f.importeFijo ?? 150), despues: formatearPrecioEntero(fidelidadImporteFijo) },
+      ]);
+    },
     ...alGuardar('Descuento por fidelidad guardado', 'actualizó el descuento por fidelidad en Configuración.'),
   });
 
   const guardarResenasMutation = useMutation({
-    mutationFn: () => guardarDatos({ resenas: { activo: resenaActiva, diasEspera: resenaDiasEspera, enlace: resenaEnlace } }),
+    mutationFn: async () => {
+      await guardarDatos({ resenas: { activo: resenaActiva, diasEspera: resenaDiasEspera, enlace: resenaEnlace } });
+      const r = ds.resenas ?? {};
+      await anotar('bloque-resenas', [
+        { ajuste: 'Recordatorio de reseña', antes: r.activo ?? false, despues: resenaActiva },
+        { ajuste: 'Días de espera de la reseña', antes: `${r.diasEspera ?? 3} días`, despues: `${resenaDiasEspera} días` },
+        { ajuste: 'Enlace a Google Reviews', antes: r.enlace, despues: resenaEnlace },
+      ]);
+    },
     ...alGuardar('Recordatorio de reseña guardado', 'actualizó el recordatorio de reseña en Configuración.'),
   });
 
   const guardarReferidosMutation = useMutation({
-    mutationFn: () =>
-      guardarDatos({
+    mutationFn: async () => {
+      const r = ds.referidos ?? {};
+      await guardarDatos({
         referidos: {
           activo: referidosActivo,
           descuentoReferente: referidosDescuentoReferente,
           descuentoReferido: referidosDescuentoReferido,
         },
-      }),
+      });
+      await anotar('bloque-referidos', [
+        { ajuste: 'Programa de referidos', antes: r.activo ?? false, despues: referidosActivo },
+        { ajuste: 'Descuento al referente', antes: `${r.descuentoReferente ?? 5} %`, despues: `${referidosDescuentoReferente} %` },
+        { ajuste: 'Descuento al referido', antes: `${r.descuentoReferido ?? 5} %`, despues: `${referidosDescuentoReferido} %` },
+      ]);
+    },
     ...alGuardar('Programa de referidos guardado', 'actualizó el programa de referidos en Configuración.'),
   });
 
   const guardarBancoSyncMutation = useMutation({
-    mutationFn: () =>
-      guardarDatos({ sincronizacionBanco: { proveedor: bancoSyncProveedor, iban: bancoSyncIban, notas: bancoSyncNotas } }),
+    mutationFn: async () => {
+      await guardarDatos({ sincronizacionBanco: { proveedor: bancoSyncProveedor, iban: bancoSyncIban, notas: bancoSyncNotas } });
+      const b = ds.sincronizacionBanco ?? {};
+      await anotar('bloque-banco', [
+        { ajuste: 'Proveedor de sincronización bancaria', antes: b.proveedor, despues: bancoSyncProveedor },
+        { ajuste: 'IBAN de la cuenta profesional', antes: b.iban, despues: bancoSyncIban, tipo: 'iban' },
+        { ajuste: 'Notas de la sincronización bancaria', antes: b.notas, despues: bancoSyncNotas },
+      ]);
+    },
     ...alGuardar('Datos de sincronización bancaria guardados', 'actualizó los datos de sincronización bancaria en Configuración.'),
   });
 
@@ -591,6 +438,7 @@ export default function ConfiguracionPage() {
         .update({ visitas_disponibles_desde: visitasDesde || null })
         .eq('id', 1);
       if (error) throw error;
+      await anotar('bloque-disponibilidad', [{ ajuste: 'No ofrecer visitas antes de', antes: config?.visitas_disponibles_desde, despues: visitasDesde }]);
     },
     ...alGuardar('Disponibilidad de visitas guardada', 'actualizó la fecha desde la que se ofrecen visitas en Configuración.'),
   });
@@ -602,6 +450,9 @@ export default function ConfiguracionPage() {
         .update({ ia_presupuesto_mensual_usd: iaPresupuestoMensual })
         .eq('id', 1);
       if (error) throw error;
+      await anotar('bloque-uso-ia', [
+        { ajuste: 'Presupuesto mensual de IA', antes: `${(config?.ia_presupuesto_mensual_usd as number | null) ?? 10} USD`, despues: `${iaPresupuestoMensual} USD` },
+      ]);
     },
     ...alGuardar('Presupuesto de IA guardado', 'actualizó el presupuesto mensual de IA en Configuración.'),
   });
@@ -616,14 +467,17 @@ export default function ConfiguracionPage() {
   const ENTRADA_LISTA_NEGRA_VALIDA = /^(@[^\s@]+\.[^\s@]+|[^\s@]+@[^\s@]+\.[^\s@]+)$/;
 
   const guardarNotificacionesMutation = useMutation({
-    mutationFn: () => {
+    mutationFn: async () => {
       const emails = emailsNotificacion.map((e) => e.trim()).filter(Boolean);
       // Antes se guardaba cualquier texto tal cual — un email mal escrito simplemente no llegaba
       // nunca a recibir el aviso de visita, sin ningún indicio del porqué (bug real corregido
       // 2026-08-18).
       const invalido = emails.find((e) => !EMAIL_VALIDO.test(e));
       if (invalido) throw new Error(`"${invalido}" no parece un email válido — corrígelo antes de guardar.`);
-      return guardarDatos({ notificaciones_visita_emails_extra: emails });
+      await guardarDatos({ notificaciones_visita_emails_extra: emails });
+      await anotar('bloque-notificaciones', [
+        { ajuste: 'Emails que reciben el aviso de visita', antes: (ds.notificaciones_visita_emails_extra ?? []).join(', '), despues: emails.join(', ') },
+      ]);
     },
     ...alGuardar('Emails de notificación guardados', 'actualizó los emails de notificación de visitas en Configuración.'),
   });
@@ -672,12 +526,16 @@ export default function ConfiguracionPage() {
         throw new Error(`"${invalido}" no parece un email o dominio válido (usa "nombre@dominio.com" o "@dominio.com") — corrígelo antes de guardar.`);
       }
       await guardarDatos({ solicitudes_emails_excluidos: emails });
+      await anotar('bloque-lista-negra', [
+        { ajuste: 'Emails o dominios excluidos', antes: (ds.solicitudes_emails_excluidos ?? []).join(', '), despues: emails.join(', ') },
+      ]);
       await borrarSolicitudesListaNegra(emails);
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['empresa_config'] });
       queryClient.invalidateQueries({ queryKey: ['solicitudes'] });
       queryClient.invalidateQueries({ queryKey: ['funnel_eventos'] });
+      queryClient.invalidateQueries({ queryKey: ['config_cambios'] });
       toast.success('Lista negra guardada');
       notificarCambioConfig(user, 'actualizó la lista negra de emails de Solicitudes en Configuración.');
     },
@@ -710,117 +568,186 @@ export default function ConfiguracionPage() {
     }
   };
 
+  const datosEs: EntidadPais = { ...ENTIDAD_VACIA, ...(ds.es ?? {}) };
+  const datosFr: EntidadPais = { ...ENTIDAD_VACIA, ...(ds.fr ?? {}) };
+
+  // Ir a una sección (y, si se indica, resaltar un ajuste concreto un momento): búsqueda, Centro de control y
+  // Registro de cambios. La sección vive en la URL (?seccion=) para poder enlazarla y volver atrás.
+  const irA = (seccion: string, ajuste?: string) => {
+    setParams(seccion === CENTRO_CONTROL ? {} : { seccion });
+    setResalte({ seccion, ajuste, n: Date.now() });
+  };
+  useEffect(() => {
+    if (!resalte) return;
+    const t = window.setTimeout(() => {
+      const objetivo = resalte.ajuste ? document.querySelector<HTMLElement>(`[data-ajuste="${resalte.ajuste}"]`) : null;
+      const el = objetivo && ['INPUT', 'SELECT', 'TEXTAREA'].includes(objetivo.tagName) ? objetivo.parentElement : objetivo;
+      if (!el) {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        return;
+      }
+      el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      el.classList.add(...CLASES_RESALTE);
+      window.setTimeout(() => el.classList.remove(...CLASES_RESALTE), 1600);
+    }, 80);
+    return () => window.clearTimeout(t);
+  }, [resalte]);
+
+  const elegirBusqueda = (e: EntradaBusqueda) => irA(e.seccion, e.ajuste);
+
   if (isLoading) {
     return <div className="h-96 bg-surface border border-gray-200 rounded-sm animate-pulse" />;
   }
 
-  const irA = (id: string) => {
-    setBloqueActivo(id);
-    setGrupoAbierto(GRUPO_DE_BLOQUE[id]);
-  };
+  const grupoActivo = bloqueActivo === CENTRO_CONTROL ? null : GRUPO_DE_SECCION[bloqueActivo];
+  const seccionActiva = seccionPorId(bloqueActivo);
+  const ver = (id: string) => (bloqueActivo === id ? undefined : 'none');
+  const fechaBloqueo = (config?.fecha_bloqueo_contable as string | null | undefined) ?? null;
 
-  const enlacesConstructores = (
-    <>
-      <NavLink
-        to="/configuracion/plantillas"
-        className="flex items-center gap-2 px-2.5 py-1.5 text-sm text-brand font-medium rounded-sm hover:bg-brand-light"
-      >
-        <Sliders size={14} className="shrink-0" />
-        Constructor de plantillas
-      </NavLink>
-      <NavLink
-        to="/configuracion/planning"
-        className="flex items-center gap-2 px-2.5 py-1.5 text-sm text-brand font-medium rounded-sm hover:bg-brand-light"
-      >
-        <CalendarRange size={14} className="shrink-0" />
-        Constructor de planning
-      </NavLink>
-      <NavLink
-        to="/configuracion/portada"
-        className="flex items-center gap-2 px-2.5 py-1.5 text-sm text-brand font-medium rounded-sm hover:bg-brand-light"
-      >
-        <FileImage size={14} className="shrink-0" />
-        Constructor de portadas
-      </NavLink>
-    </>
-  );
+  const constructores = [
+    { to: '/configuracion/plantillas', icon: Sliders, titulo: 'Presupuestos y facturas', texto: 'Colores, encabezados, títulos y pie' },
+    { to: '/configuracion/portada', icon: FileImage, titulo: 'Portada del presupuesto', texto: 'Logo oficial, foto, filtro y frase de la franja' },
+    { to: '/configuracion/planning', icon: CalendarRange, titulo: 'Planning de obra', texto: 'Cronograma imprimible: título y pie' },
+  ];
+
+  const claseGrupo = (activo: boolean) =>
+    `flex items-center gap-2.5 w-full md:w-auto shrink-0 text-left px-2.5 py-2 rounded-sm text-sm font-medium whitespace-nowrap ${
+      activo ? 'bg-surface text-brand-dark shadow-sm ring-1 ring-gray-200' : 'text-gray-600 hover:bg-gray-200/60'
+    }`;
 
   return (
-    <div className="flex flex-col md:flex-row gap-5 items-start">
-      {/* Móvil: dos selectores (categoría → sección) en vez de la barra lateral, que no cabe */}
-      <div className="flex md:hidden flex-col gap-2 w-full mb-1">
-        <Select
-          label="Categoría"
-          options={GRUPOS_NAV.map((g) => ({ value: g.id, label: g.label }))}
-          value={grupoAbierto}
-          onChange={(e) => {
-            const grupo = GRUPOS_NAV.find((g) => g.id === e.target.value);
-            setGrupoAbierto(e.target.value);
-            if (grupo) setBloqueActivo(grupo.items[0].id);
-          }}
-        />
-        <Select
-          label="Sección"
-          options={(GRUPOS_NAV.find((g) => g.id === grupoAbierto)?.items ?? []).map((b) => ({ value: b.id, label: b.label }))}
-          value={bloqueActivo}
-          onChange={(e) => setBloqueActivo(e.target.value)}
-        />
-        <div className="flex flex-col gap-0.5 bg-surface border border-gray-200 rounded-sm p-2 mt-1">{enlacesConstructores}</div>
-      </div>
-
-      {/* Escritorio: acordeón por categorías */}
-      <nav className="hidden md:flex flex-col gap-0.5 w-56 shrink-0 sticky top-4 self-start bg-surface border border-gray-200 rounded-sm p-2">
-        {GRUPOS_NAV.map((g) => {
-          const GrupoIcon = g.icon;
-          const abierto = grupoAbierto === g.id;
-          return (
-            <div key={g.id}>
-              <button
-                onClick={() => setGrupoAbierto(abierto ? '' : g.id)}
-                className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 text-sm rounded-sm text-left ${
-                  abierto ? 'text-brand font-medium' : 'text-gray-600 hover:bg-brand-light hover:text-brand'
-                }`}
+    <div className="flex flex-col md:flex-row gap-4 md:gap-7 items-start">
+      <nav aria-label="Grupos de ajustes" className="w-full md:w-56 shrink-0 md:sticky md:top-4 self-start">
+        <p className="hidden md:block text-[11px] font-semibold uppercase tracking-wider text-gray-400 mx-2.5 mt-1 mb-3">Configuración</p>
+        <BuscadorAjustes indice={INDICE_BUSQUEDA} onElegir={elegirBusqueda} />
+        <div className="flex md:flex-col gap-1 md:gap-px overflow-x-auto md:overflow-visible pb-1 md:pb-0">
+          <button
+            type="button"
+            onClick={() => irA(CENTRO_CONTROL)}
+            aria-current={bloqueActivo === CENTRO_CONTROL ? 'page' : undefined}
+            className={`${claseGrupo(bloqueActivo === CENTRO_CONTROL)} font-semibold`}
+          >
+            <Gauge size={16} className={bloqueActivo === CENTRO_CONTROL ? 'text-brand' : ''} />
+            Centro de control
+            {integracionesCaidas > 0 && (
+              <span
+                title={`${integracionesCaidas} integración(es) caída(s)`}
+                className="ml-auto text-[10.5px] font-semibold rounded-full px-1.5 bg-red-50 text-red-800"
               >
-                <span className="flex items-center gap-2 min-w-0">
-                  <GrupoIcon size={14} className="shrink-0" />
-                  <span className="truncate">{g.label}</span>
-                </span>
-                <ChevronDown size={13} className={`shrink-0 transition-transform ${abierto ? 'rotate-180' : ''}`} />
+                {integracionesCaidas}
+              </span>
+            )}
+          </button>
+          <div className="hidden md:block h-px bg-gray-200 my-2 mx-2.5" />
+          <p className="hidden md:block text-[10.5px] font-semibold uppercase tracking-wider text-gray-400 mx-2.5 mt-1 mb-1">Grupos</p>
+          {GRUPOS_AJUSTES.map((g) => {
+            const Icono = g.icon;
+            const activo = grupoActivo?.id === g.id;
+            const alerta = g.id === 'integraciones' && (integracionesCaidas > 0 || integracionesAviso > 0);
+            return (
+              <button
+                key={g.id}
+                type="button"
+                onClick={() => irA(g.secciones[0].id)}
+                aria-current={activo ? 'page' : undefined}
+                className={claseGrupo(activo)}
+              >
+                <Icono size={16} className={activo ? 'text-brand' : ''} />
+                {g.label}
+                {alerta ? (
+                  <i
+                    title="Revisar integraciones"
+                    className={`ml-auto w-[7px] h-[7px] rounded-full ${integracionesCaidas > 0 ? 'bg-red-700' : 'bg-amber-500'}`}
+                  />
+                ) : (
+                  <small className="hidden md:inline ml-auto text-[11px] text-gray-400">{g.secciones.length}</small>
+                )}
               </button>
-              <div className="grid transition-[grid-template-rows] duration-150 ease-out" style={{ gridTemplateRows: abierto ? '1fr' : '0fr' }}>
-                <div className="overflow-hidden">
-                  <div className="pl-3 flex flex-col gap-0.5 py-0.5">
-                    {g.items.map((b) => {
-                      const Icon = b.icon;
-                      const activo = bloqueActivo === b.id;
-                      return (
-                        <button
-                          key={b.id}
-                          onClick={() => irA(b.id)}
-                          className={`flex items-center gap-2 px-2.5 py-1.5 text-sm rounded-sm text-left ${
-                            activo ? 'bg-brand-light text-brand font-medium' : 'text-gray-500 hover:bg-brand-light hover:text-brand'
-                          }`}
-                        >
-                          <Icon size={13} className="shrink-0" />
-                          <span className="truncate">{b.label}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              </div>
-            </div>
-          );
-        })}
-        <div className="border-t border-gray-100 my-1.5" />
-        {enlacesConstructores}
+            );
+          })}
+        </div>
       </nav>
 
-      <div className="flex-1 min-w-0 max-w-3xl flex flex-col gap-4">
+      <div className="flex-1 min-w-0 w-full">
+        <header className="border-b border-gray-200 mb-6">
+          <p className="flex items-center gap-1.5 text-xs text-gray-400">
+            Configuración <ChevronRight size={12} />
+            {grupoActivo && (
+              <>
+                {grupoActivo.label} <ChevronRight size={12} />
+              </>
+            )}
+            <b className="font-medium text-gray-900">{seccionActiva?.label ?? 'Centro de control'}</b>
+          </p>
+          <h2 className="text-xl font-semibold text-gray-900 mt-1">{seccionActiva?.label ?? 'Centro de control'}</h2>
+          <p className="text-sm text-gray-600 mt-1 mb-3 max-w-3xl">
+            {seccionActiva?.descripcion ?? 'Todo lo configurado, de un vistazo. Cada tarjeta lleva a su sección.'}
+          </p>
+          {grupoActivo && grupoActivo.secciones.length > 1 && (
+            <div role="tablist" className="flex gap-0.5 overflow-x-auto -mb-px">
+              {grupoActivo.secciones.map((s) => (
+                <button
+                  key={s.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={s.id === bloqueActivo}
+                  onClick={() => irA(s.id)}
+                  className={`px-3 py-2 text-sm font-medium whitespace-nowrap border-b-2 ${
+                    s.id === bloqueActivo ? 'text-brand border-brand' : 'text-gray-600 border-transparent hover:text-gray-900'
+                  }`}
+                >
+                  {s.label}
+                </button>
+              ))}
+            </div>
+          )}
+        </header>
+
+        <div id={CENTRO_CONTROL} style={{ display: ver(CENTRO_CONTROL) }}>
+          {bloqueActivo === CENTRO_CONTROL && (
+            <CentroControl
+              fechaBloqueoContable={fechaBloqueo}
+              iaPresupuestoMensual={(config?.ia_presupuesto_mensual_usd as number | null) ?? 10}
+              datosQueFaltan={contarDatosQueFaltan(datosEs, datosFr)}
+              onIr={irA}
+            />
+          )}
+        </div>
+
+        <div id="bloque-datos" style={{ display: ver('bloque-datos') }}>
+          <DatosEmpresaFicha es={datosEs} fr={datosFr} logoUrl={logoGuardado} />
+        </div>
+
+        <div id="bloque-integraciones" style={{ display: ver('bloque-integraciones') }}>
+          <IntegracionesHub onIr={irA} />
+        </div>
+
+        <div id="bloque-registro" style={{ display: ver('bloque-registro') }}>
+          {bloqueActivo === 'bloque-registro' && <RegistroCambiosSection onIr={irA} />}
+        </div>
+
+        <section id="bloque-papelera" style={{ display: ver('bloque-papelera') }} className="max-w-3xl">
+          <div className="flex flex-wrap items-center gap-4 bg-surface border border-gray-200 rounded-sm p-4 sm:p-5">
+            <span className="w-10 h-10 rounded-sm bg-brand-light text-brand grid place-items-center shrink-0">
+              <Trash2 size={18} />
+            </span>
+            <span className="min-w-0">
+              <span className="block text-2xl font-semibold text-gray-900 leading-tight">
+                {enPapelera ?? '—'} <small className="text-sm font-medium text-gray-500">{enPapelera === 1 ? 'elemento' : 'elementos'} en la papelera</small>
+              </span>
+              <span className="block text-sm text-gray-500 mt-0.5">Visitas, presupuestos y facturas enviados a la papelera.</span>
+            </span>
+            <Button className="sm:ml-auto" onClick={() => navigate('/papelera')}>
+              Abrir papelera
+            </Button>
+          </div>
+        </section>
+
+      <div className="max-w-3xl flex flex-col gap-4">
       <section
         id="bloque-apariencia"
         className="bg-surface border border-gray-200 rounded-sm p-4"
-        style={{ display: bloqueActivo === 'bloque-apariencia' ? undefined : 'none' }}
+        style={{ display: ver('bloque-apariencia') }}
       >
         <div className="border-b border-gray-200 pb-2 mb-3">
           <p className="text-xs font-semibold uppercase tracking-widest text-gray-400">Apariencia</p>
@@ -831,7 +758,7 @@ export default function ConfiguracionPage() {
         </p>
 
         <p className="text-xs font-semibold text-gray-700 mb-2">Modo</p>
-        <div className="flex gap-2 mb-4">
+        <div data-ajuste="modo" className="flex gap-2 mb-4">
           <button
             onClick={() => setModo('claro')}
             className={`flex items-center gap-2 px-3 py-1.5 text-sm rounded-sm border ${
@@ -884,7 +811,7 @@ export default function ConfiguracionPage() {
         )}
 
         <p className="text-xs font-semibold text-gray-700 mb-2">Color</p>
-        <div className="flex flex-wrap gap-3">
+        <div data-ajuste="color" className="flex flex-wrap gap-3">
           {TEMAS.map((t) => (
             <button
               key={t.id}
@@ -911,7 +838,7 @@ export default function ConfiguracionPage() {
       <section
         id="bloque-logo"
         className="bg-surface border border-gray-200 rounded-sm p-4"
-        style={{ display: bloqueActivo === 'bloque-logo' ? undefined : 'none' }}
+        style={{ display: ver('bloque-logo') }}
       >
         <div className="flex items-center justify-between border-b border-gray-200 pb-2 mb-3">
           <p className="text-xs font-semibold uppercase tracking-widest text-gray-400">Logo</p>
@@ -919,7 +846,7 @@ export default function ConfiguracionPage() {
             {guardarLogoMutation.isPending ? 'Guardando...' : 'Guardar'}
           </Button>
         </div>
-        <div className="flex items-center gap-4">
+        <div data-ajuste="logo" className="flex items-center gap-4">
           <div className="w-20 h-20 border border-gray-200 rounded-sm flex items-center justify-center bg-gray-50 shrink-0 overflow-hidden">
             {logoUrl ? (
               <img src={logoUrl} alt="Logo" className="max-w-full max-h-full object-contain" />
@@ -943,48 +870,34 @@ export default function ConfiguracionPage() {
         </div>
       </section>
 
-      <div id="bloque-plantillas" style={{ display: bloqueActivo === 'bloque-plantillas' ? undefined : 'none' }}>
+      <div id="bloque-plantillas" className="flex flex-col gap-4" style={{ display: ver('bloque-plantillas') }}>
+        <div data-ajuste="constructores" className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          {constructores.map(({ to, icon: Icono, titulo, texto }) => (
+            <NavLink
+              key={to}
+              to={to}
+              className="flex flex-col gap-2 bg-surface border border-gray-200 rounded-sm p-3.5 transition-colors hover:border-brand"
+            >
+              <span className="w-8 h-8 rounded-sm bg-brand-light text-brand grid place-items-center">
+                <Icono size={16} />
+              </span>
+              <span>
+                <b className="block text-sm font-semibold text-gray-900">{titulo}</b>
+                <small className="block text-xs text-gray-500">{texto}</small>
+              </span>
+              <span className="mt-auto inline-flex items-center gap-1 text-[12.5px] font-semibold text-brand">
+                Abrir constructor <ChevronRight size={14} />
+              </span>
+            </NavLink>
+          ))}
+        </div>
         <PlantillasSection config={config} />
-      </div>
-
-      <div
-        className="flex flex-col gap-4"
-        style={{ display: bloqueActivo === 'bloque-espana' || bloqueActivo === 'bloque-francia' ? undefined : 'none' }}
-      >
-        <p className="text-xs text-gray-400 -mb-2">
-          Los datos de cada bloque se usan según el país del cliente (dirección de la visita/presupuesto).
-        </p>
-
-        <div id="bloque-espana" style={{ display: bloqueActivo === 'bloque-espana' ? undefined : 'none' }}>
-          <BloquePais
-            titulo="España"
-            datos={datosEs}
-            onChange={(c) => setDatosEs((d) => ({ ...d, ...c }))}
-            labelIdentificador="NIF"
-            labelIdentificadorExtra="Identificador adicional (opcional)"
-            onGuardar={() => guardarEsMutation.mutate()}
-            guardando={guardarEsMutation.isPending}
-          />
-        </div>
-
-        <div id="bloque-francia" style={{ display: bloqueActivo === 'bloque-francia' ? undefined : 'none' }}>
-          <BloquePais
-            titulo="Francia"
-            datos={datosFr}
-            onChange={(c) => setDatosFr((d) => ({ ...d, ...c }))}
-            labelIdentificador="SIRET"
-            labelIdentificadorExtra="TVA"
-            labelSiren="SIREN (RCS)"
-            onGuardar={() => guardarFrMutation.mutate()}
-            guardando={guardarFrMutation.isPending}
-          />
-        </div>
       </div>
 
       <section
         id="bloque-condiciones-pago"
         className="bg-surface border border-gray-200 rounded-sm p-4"
-        style={{ display: bloqueActivo === 'bloque-condiciones-pago' ? undefined : 'none' }}
+        style={{ display: ver('bloque-condiciones-pago') }}
       >
         <div className="flex items-center justify-between border-b border-gray-200 pb-2 mb-3">
           <p className="text-xs font-semibold uppercase tracking-widest text-gray-400">Condiciones de pago</p>
@@ -1019,7 +932,7 @@ export default function ConfiguracionPage() {
       <section
         id="bloque-tc"
         className="bg-surface border border-gray-200 rounded-sm p-4"
-        style={{ display: bloqueActivo === 'bloque-tc' ? undefined : 'none' }}
+        style={{ display: ver('bloque-tc') }}
       >
         <div className="flex items-center justify-between border-b border-gray-200 pb-2 mb-3">
           <p className="text-xs font-semibold uppercase tracking-widest text-gray-400">Términos y condiciones</p>
@@ -1028,13 +941,17 @@ export default function ConfiguracionPage() {
           </Button>
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-3">
-          <Select label="Modo" options={MODOS_TC} value={tcModo} onChange={(e) => setTcModo(e.target.value)} />
-          <Select
-            label="Tamaño de letra"
-            options={TAMANOS_TC}
-            value={tcTamano}
-            onChange={(e) => setTcTamano(e.target.value)}
-          />
+          <div data-ajuste="tc-modo">
+            <Select label="Modo" options={MODOS_TC} value={tcModo} onChange={(e) => setTcModo(e.target.value)} />
+          </div>
+          <div data-ajuste="tc-tamano">
+            <Select
+              label="Tamaño de letra"
+              options={TAMANOS_TC}
+              value={tcTamano}
+              onChange={(e) => setTcTamano(e.target.value)}
+            />
+          </div>
         </div>
         <p className="text-xs text-gray-400 mb-3">
           Escribe <code className="bg-gray-100 px-1 rounded-sm">{'{PLAN_PAGO}'}</code> donde quieras que aparezca el plan de
@@ -1063,7 +980,7 @@ export default function ConfiguracionPage() {
       <section
         id="bloque-gracias"
         className="bg-surface border border-gray-200 rounded-sm p-4"
-        style={{ display: bloqueActivo === 'bloque-gracias' ? undefined : 'none' }}
+        style={{ display: ver('bloque-gracias') }}
       >
         <div className="flex items-center justify-between border-b border-gray-200 pb-2 mb-3">
           <p className="text-xs font-semibold uppercase tracking-widest text-gray-400">Mensaje de agradecimiento</p>
@@ -1095,7 +1012,7 @@ export default function ConfiguracionPage() {
       <section
         id="bloque-catalogo-lineas"
         className="bg-surface border border-gray-200 rounded-sm p-4"
-        style={{ display: bloqueActivo === 'bloque-catalogo-lineas' ? undefined : 'none' }}
+        style={{ display: ver('bloque-catalogo-lineas') }}
       >
         <CatalogoLineasSection />
       </section>
@@ -1103,7 +1020,7 @@ export default function ConfiguracionPage() {
       <section
         id="bloque-fidelidad"
         className="bg-surface border border-gray-200 rounded-sm p-4"
-        style={{ display: bloqueActivo === 'bloque-fidelidad' ? undefined : 'none' }}
+        style={{ display: ver('bloque-fidelidad') }}
       >
         <div className="flex items-center justify-between border-b border-gray-200 pb-2 mb-3">
           <p className="text-xs font-semibold uppercase tracking-widest text-gray-400">Descuento por fidelidad</p>
@@ -1117,6 +1034,7 @@ export default function ConfiguracionPage() {
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <Input
             label="Umbral (€)"
+            data-ajuste="fidelidad-umbral"
             type="number"
             value={fidelidadUmbral}
             onChange={(e) => setFidelidadUmbral(Number(e.target.value))}
@@ -1142,7 +1060,7 @@ export default function ConfiguracionPage() {
       <section
         id="bloque-resenas"
         className="bg-surface border border-gray-200 rounded-sm p-4"
-        style={{ display: bloqueActivo === 'bloque-resenas' ? undefined : 'none' }}
+        style={{ display: ver('bloque-resenas') }}
       >
         <div className="flex items-center justify-between border-b border-gray-200 pb-2 mb-3">
           <p className="text-xs font-semibold uppercase tracking-widest text-gray-400">Recordatorio de reseña Google</p>
@@ -1161,6 +1079,7 @@ export default function ConfiguracionPage() {
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <Input
             label="Días de espera"
+            data-ajuste="resena-dias"
             type="number"
             value={resenaDiasEspera}
             onChange={(e) => setResenaDiasEspera(Number(e.target.value))}
@@ -1168,6 +1087,7 @@ export default function ConfiguracionPage() {
           />
           <Input
             label="Enlace a Google Reviews"
+            data-ajuste="resena-enlace"
             value={resenaEnlace}
             onChange={(e) => setResenaEnlace(e.target.value)}
             placeholder="https://g.page/r/..."
@@ -1178,7 +1098,7 @@ export default function ConfiguracionPage() {
       <section
         id="bloque-referidos"
         className="bg-surface border border-gray-200 rounded-sm p-4"
-        style={{ display: bloqueActivo === 'bloque-referidos' ? undefined : 'none' }}
+        style={{ display: ver('bloque-referidos') }}
       >
         <div className="flex items-center justify-between border-b border-gray-200 pb-2 mb-3">
           <p className="text-xs font-semibold uppercase tracking-widest text-gray-400">Programa de referidos</p>
@@ -1214,101 +1134,9 @@ export default function ConfiguracionPage() {
       </section>
 
       <section
-        id="bloque-gcal"
-        className="bg-surface border border-gray-200 rounded-sm p-4"
-        style={{ display: bloqueActivo === 'bloque-gcal' ? undefined : 'none' }}
-      >
-        <div className="flex items-center justify-between border-b border-gray-200 pb-2 mb-3">
-          <p className="text-xs font-semibold uppercase tracking-widest text-gray-400">Google Calendar y Gmail</p>
-        </div>
-        <p className="text-xs text-gray-400 mb-3">
-          Desde el 2026-08-05, Calendar y Gmail se conectan por separado (antes era una sola conexión combinada) —
-          así el navegador nunca recibe un token con permiso de leer/enviar Gmail solo por crear un evento de
-          Calendar. Conexión compartida por los 3 usuarios, sincroniza en segundo plano sin pedir volver a iniciar
-          sesión.
-        </p>
-
-        <p className="text-xs font-semibold text-gray-600 mb-1.5">Calendar (agendar visitas)</p>
-        {googleConfig?.refresh_token ? (
-          <div className="flex items-center gap-2 text-sm text-brand mb-4">
-            <span className="w-2 h-2 rounded-full bg-brand" />
-            Conectado
-            {googleConfig.updated_at && (
-              <span className="text-xs text-gray-400">
-                (desde el{' '}
-                {new Date(googleConfig.updated_at).toLocaleDateString('es', { day: '2-digit', month: 'short', year: '2-digit' })})
-              </span>
-            )}
-            <Button
-              size="sm"
-              variant="secondary"
-              onClick={() => iniciarConexionGoogleCalendar('/configuracion').catch((e) => toast.error(e.message))}
-              className="ml-auto"
-            >
-              Reconectar (recomendado, para pasar al scope reducido)
-            </Button>
-          </div>
-        ) : (
-          <div className="flex items-center gap-3 mb-4">
-            <span className="flex items-center gap-2 text-sm text-gray-500">
-              <span className="w-2 h-2 rounded-full bg-gray-300" />
-              No conectado
-            </span>
-            <Button size="sm" onClick={() => iniciarConexionGoogleCalendar('/configuracion').catch((e) => toast.error(e.message))}>
-              Conectar Google Calendar
-            </Button>
-          </div>
-        )}
-        {comprobacionIntegracion(googleConfig?.calendar_caido_desde, googleConfig?.calendar_ultimo_error)}
-
-        <p className="text-xs font-semibold text-gray-600 mb-1.5">Gmail (Solicitudes y notificaciones)</p>
-        {googleConfig?.refresh_token_gmail ? (
-          <div className="flex items-center gap-2 text-sm text-brand">
-            <span className="w-2 h-2 rounded-full bg-brand" />
-            Conectado
-            <Button
-              size="sm"
-              variant="secondary"
-              onClick={() => iniciarConexionGmail('/configuracion').catch((e) => toast.error(e.message))}
-              className="ml-auto"
-            >
-              Reconectar
-            </Button>
-          </div>
-        ) : (
-          <div className="flex items-center gap-3">
-            <span className="flex items-center gap-2 text-sm text-gray-500">
-              <span className="w-2 h-2 rounded-full bg-gray-300" />
-              {googleConfig?.refresh_token
-                ? 'No conectado por separado — usando de momento la conexión combinada antigua de Calendar'
-                : 'No conectado'}
-            </span>
-            <Button size="sm" onClick={() => iniciarConexionGmail('/configuracion').catch((e) => toast.error(e.message))}>
-              Conectar Gmail
-            </Button>
-          </div>
-        )}
-        <div className="mt-2">{comprobacionIntegracion(googleConfig?.gmail_token_caido_desde, googleConfig?.gmail_token_ultimo_error)}</div>
-        {googleConfig?.refresh_token && !googleConfig?.refresh_token_gmail && (
-          <p className="text-xs text-gray-400 mt-2">
-            Nada se rompe si no conectas esto ahora — Solicitudes y las notificaciones de visita seguirán
-            funcionando con la conexión antigua. Para cerrar del todo el exceso de permiso, conecta Gmail aquí y
-            después pulsa "Reconectar" en Calendar arriba.
-          </p>
-        )}
-
-        <p className="text-xs font-semibold text-gray-600 mt-4 mb-1.5">Google Maps (direcciones, rutas y kilometraje)</p>
-        <p className="text-xs text-gray-400 mb-2">
-          No se conecta: es una clave de API. Si Google la rechaza (facturación, restricciones, cuota) se avisa aquí, en la
-          campana y en el email diario; se arregla en console.cloud.google.com, proyecto ordonez-crm.
-        </p>
-        {comprobacionIntegracion(googleConfig?.maps_caido_desde, googleConfig?.maps_ultimo_error)}
-      </section>
-
-      <section
         id="bloque-notificaciones"
         className="bg-surface border border-gray-200 rounded-sm p-4"
-        style={{ display: bloqueActivo === 'bloque-notificaciones' ? undefined : 'none' }}
+        style={{ display: ver('bloque-notificaciones') }}
       >
         <div className="flex items-center justify-between border-b border-gray-200 pb-2 mb-3">
           <p className="text-xs font-semibold uppercase tracking-widest text-gray-400">Notificaciones de visitas</p>
@@ -1320,7 +1148,7 @@ export default function ConfiguracionPage() {
           Cuando se agenda una visita (fecha y hora), se manda un email de confirmación con los datos de la visita a{' '}
           <span className="font-medium text-gray-600">reformasordonezeus@gmail.com</span> y a estos emails adicionales.
         </p>
-        <div className="space-y-2 mb-3">
+        <div data-ajuste="notif-emails" className="space-y-2 mb-3">
           {emailsNotificacion.length === 0 && <p className="text-xs text-gray-400">No hay emails adicionales configurados.</p>}
           {emailsNotificacion.map((email, i) => (
             <div key={i} className="flex items-center gap-2">
@@ -1349,7 +1177,7 @@ export default function ConfiguracionPage() {
 
       <div
         id="bloque-catalogos-visitas"
-        style={{ display: bloqueActivo === 'bloque-catalogos-visitas' ? undefined : 'none' }}
+        style={{ display: ver('bloque-catalogos-visitas') }}
       >
         <CatalogosVisitasSection />
       </div>
@@ -1357,7 +1185,7 @@ export default function ConfiguracionPage() {
       <section
         id="bloque-banco"
         className="bg-surface border border-gray-200 rounded-sm p-4"
-        style={{ display: bloqueActivo === 'bloque-banco' ? undefined : 'none' }}
+        style={{ display: ver('bloque-banco') }}
       >
         <div className="flex items-center justify-between border-b border-gray-200 pb-2 mb-3">
           <p className="text-xs font-semibold uppercase tracking-widest text-gray-400">Sincronización bancaria</p>
@@ -1390,6 +1218,7 @@ export default function ConfiguracionPage() {
           />
           <Input
             label="IBAN de la cuenta profesional"
+            data-ajuste="banco-iban"
             value={bancoSyncIban}
             onChange={(e) => setBancoSyncIban(e.target.value)}
             placeholder="Cuando esté abierta la cuenta"
@@ -1406,7 +1235,7 @@ export default function ConfiguracionPage() {
       <section
         id="bloque-fiscal"
         className="bg-surface border border-gray-200 rounded-sm p-4"
-        style={{ display: bloqueActivo === 'bloque-fiscal' ? undefined : 'none' }}
+        style={{ display: ver('bloque-fiscal') }}
       >
         <div className="flex items-center justify-between border-b border-gray-200 pb-2 mb-3">
           <p className="text-xs font-semibold uppercase tracking-widest text-gray-400">Fechas fiscales</p>
@@ -1419,7 +1248,23 @@ export default function ConfiguracionPage() {
           (pestaña Fiscalidad → Calendario) y aparecen también en el calendario de Inicio.
         </p>
 
-        <div className="mb-4 pb-4 border-b border-gray-100">
+        <div data-ajuste="bloqueo" className="mb-4 pb-4 border-b border-gray-100">
+          <p className="text-xs font-semibold text-gray-700 mb-1.5">Periodo bloqueado hasta</p>
+          <div className="flex flex-wrap items-center gap-2 text-sm text-gray-900">
+            <Lock size={15} className="text-gray-500" />
+            <b className="font-semibold">
+              {fechaBloqueo
+                ? new Date(`${fechaBloqueo}T00:00:00`).toLocaleDateString('es', { day: '2-digit', month: 'short', year: '2-digit' })
+                : 'Sin bloquear'}
+            </b>
+            <span className="rounded-full px-2 py-0.5 text-xs font-medium bg-gray-100 text-gray-500">Solo lectura</span>
+          </div>
+          <p className="text-xs text-gray-400 mt-1">
+            Se fija al declarar una CA3 o al aprobar las cuentas. Hasta esa fecha no se crea, cambia ni anula nada con efecto contable.
+          </p>
+        </div>
+
+        <div data-ajuste="solde-is" className="mb-4 pb-4 border-b border-gray-100">
           <p className="text-xs font-semibold text-gray-700 mb-2">Declaración anual de sociedades (Solde IS)</p>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <Select
@@ -1442,6 +1287,7 @@ export default function ConfiguracionPage() {
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <Input
             label="TVA — día límite mensual"
+            data-ajuste="tva-dia"
             type="number"
             min={1}
             max={31}
@@ -1450,6 +1296,7 @@ export default function ConfiguracionPage() {
           />
           <Input
             label="Acomptes IS — día límite"
+            data-ajuste="acompte-is"
             type="number"
             min={1}
             max={31}
@@ -1458,6 +1305,7 @@ export default function ConfiguracionPage() {
           />
           <Input
             label="CFE — día límite"
+            data-ajuste="cfe"
             type="number"
             min={1}
             max={31}
@@ -1467,14 +1315,14 @@ export default function ConfiguracionPage() {
         </div>
       </section>
 
-      <div id="bloque-directrices" style={{ display: bloqueActivo === 'bloque-directrices' ? undefined : 'none' }}>
+      <div id="bloque-directrices" style={{ display: ver('bloque-directrices') }}>
         <DirectricesSection />
       </div>
 
       <section
         id="bloque-uso-ia"
         className="bg-surface border border-gray-200 rounded-sm p-4"
-        style={{ display: bloqueActivo === 'bloque-uso-ia' ? undefined : 'none' }}
+        style={{ display: ver('bloque-uso-ia') }}
       >
         <div className="flex items-center justify-between border-b border-gray-200 pb-2 mb-3">
           <p className="text-xs font-semibold uppercase tracking-widest text-gray-400">Presupuesto mensual de IA</p>
@@ -1489,6 +1337,7 @@ export default function ConfiguracionPage() {
         </p>
         <Input
           label="Presupuesto mensual (USD)"
+          data-ajuste="ia-presupuesto"
           type="number"
           min={0}
           step={0.5}
@@ -1501,7 +1350,7 @@ export default function ConfiguracionPage() {
       <section
         id="bloque-disponibilidad"
         className="bg-surface border border-gray-200 rounded-sm p-4"
-        style={{ display: bloqueActivo === 'bloque-disponibilidad' ? undefined : 'none' }}
+        style={{ display: ver('bloque-disponibilidad') }}
       >
         <div className="flex items-center justify-between border-b border-gray-200 pb-2 mb-3">
           <p className="text-xs font-semibold uppercase tracking-widest text-gray-400">Disponibilidad de visitas</p>
@@ -1515,6 +1364,7 @@ export default function ConfiguracionPage() {
         </p>
         <Input
           label="No ofrecer visitas antes de"
+          data-ajuste="visitas-desde"
           type="date"
           value={visitasDesde}
           onChange={(e) => setVisitasDesde(e.target.value)}
@@ -1525,7 +1375,7 @@ export default function ConfiguracionPage() {
       <section
         id="bloque-lista-negra"
         className="bg-surface border border-gray-200 rounded-sm p-4"
-        style={{ display: bloqueActivo === 'bloque-lista-negra' ? undefined : 'none' }}
+        style={{ display: ver('bloque-lista-negra') }}
       >
         <div className="flex items-center justify-between border-b border-gray-200 pb-2 mb-3">
           <p className="text-xs font-semibold uppercase tracking-widest text-gray-400">Lista negra de emails</p>
@@ -1539,7 +1389,7 @@ export default function ConfiguracionPage() {
           conversaciones se ignoren. Puedes poner un email completo (<span className="font-mono">contacto@aseguradora.com</span>)
           o un dominio entero empezando por arroba (<span className="font-mono">@aseguradora.com</span>).
         </p>
-        <div className="space-y-2 mb-3">
+        <div data-ajuste="lista-negra" className="space-y-2 mb-3">
           {emailsExcluidos.length === 0 && <p className="text-xs text-gray-400">No hay emails excluidos configurados.</p>}
           {emailsExcluidos.map((email, i) => (
             <div key={i} className="flex items-center gap-2">
@@ -1563,6 +1413,7 @@ export default function ConfiguracionPage() {
           + Añadir email
         </Button>
       </section>
+      </div>
       </div>
     </div>
   );
