@@ -9,7 +9,6 @@ import { Table } from '../../components/ui/Table';
 import { Select } from '../../components/ui/Select';
 import { Button } from '../../components/ui/Button';
 import { ImporteInput } from '../../components/ui/ImporteInput';
-import { InfoTooltip } from '../../components/ui/InfoTooltip';
 import { hoyLocalIso } from '../../lib/fechas';
 import {
   finDeMes,
@@ -21,6 +20,7 @@ import {
 import { limitesEjercicio } from '../fiscalidad/calculos';
 import { formatearPrecio } from '../finanzas/lineas';
 import { useAsientosContables } from './useAsientosContables';
+import { CabeceraContable } from './CabeceraContable';
 
 const PRIMER_MES = limitesEjercicio(2026).inicio.slice(0, 7);
 const MESES = [
@@ -186,17 +186,18 @@ export default function CierreMensualPage() {
 
   return (
     <div>
-      <div className="mb-4">
-        <h1 className="text-lg font-semibold text-gray-900 flex items-center gap-1.5">
-          Cierre mensual
-          <InfoTooltip>
+      <CabeceraContable
+        titulo="Cierre mensual"
+        descripcion="Arqueo del extracto frente a la 512 del libro y lo que falta para dar cada mes por cerrado."
+        ayuda={
+          <>
             Lo que tiene que estar hecho para dar un mes por cerrado: el banco conciliado sin
             movimientos pendientes, los gastos pendientes completados, la CA3 declarada y el periodo
             bloqueado. El arqueo compara el saldo del extracto del banco con el de la cuenta 512 del
             libro a la misma fecha. Cada comprobación enlaza a la pantalla donde se resuelve.
-          </InfoTooltip>
-        </h1>
-      </div>
+          </>
+        }
+      />
 
       <div className="bg-surface border border-gray-200 rounded-sm p-3 mb-4 flex items-end gap-2 flex-wrap">
         <Select
@@ -220,6 +221,7 @@ export default function CierreMensualPage() {
 
       <div className="bg-surface border border-gray-200 rounded-sm overflow-hidden">
         <Table
+          cabecera="suave"
           loading={cargandoAsientos}
           data={filas}
           emptyMessage="Sin meses"

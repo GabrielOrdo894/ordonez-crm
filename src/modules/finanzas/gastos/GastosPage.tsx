@@ -11,6 +11,7 @@ import { Input } from '../../../components/ui/Input';
 import { Button } from '../../../components/ui/Button';
 import { Badge } from '../../../components/ui/Badge';
 import { KpiRow } from '../../../components/ui/Kpi';
+import { CabeceraContable } from '../../contabilidad/CabeceraContable';
 import { BotonExportar } from '../../../components/ui/BotonExportar';
 import { BulkActionsBar } from '../../../components/ui/BulkActionsBar';
 import { AccionesFila, type AccionRapida } from '../../../components/ui/AccionesFila';
@@ -344,6 +345,10 @@ export default function GastosPage() {
 
   return (
     <div>
+      <CabeceraContable
+        titulo="Libro de Gastos"
+        descripcion="Todos los gastos van a la EURL, también los de España. Los pendientes no tienen asiento ni cuentan en los totales hasta confirmarse."
+      />
       <div className="flex items-center gap-2 mb-3 flex-wrap">
         <div className="relative flex-1 max-w-xs">
           <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400" />
@@ -442,6 +447,7 @@ export default function GastosPage() {
 
       <div className="bg-surface border border-gray-200 rounded-sm overflow-hidden">
         <Table
+          cabecera="suave"
           loading={isLoading}
           data={filtrados}
           emptyMessage="No hay gastos registrados"

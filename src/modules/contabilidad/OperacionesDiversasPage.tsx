@@ -1,13 +1,12 @@
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Plus, Trash2 } from 'lucide-react';
+import { Lock, Plus, Trash2 } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 import { useToast } from '../../hooks/useToast';
 import { useConfirmar } from '../../hooks/useConfirm';
 import { Input } from '../../components/ui/Input';
 import { Select } from '../../components/ui/Select';
 import { Button } from '../../components/ui/Button';
-import { InfoTooltip } from '../../components/ui/InfoTooltip';
 import {
   anularOperacionDiversa,
   etiquetaCuenta,
@@ -18,6 +17,7 @@ import {
 import { fechaCorta, hoyLocalIso } from '../../lib/fechas';
 import { formatearPrecio } from '../finanzas/lineas';
 import { useAsientosContables } from './useAsientosContables';
+import { CabeceraContable } from './CabeceraContable';
 
 // Operaciones diversas (OD): asientos manuales para lo que no nace de una factura, un gasto o un
 // cobro — cierre del ejercicio, liquidación y pago de la TVA, IS, cuenta corriente del socio,
@@ -223,114 +223,120 @@ export default function OperacionesDiversasPage() {
     setLineas((ls) => ls.map((l, j) => (j === i ? { ...l, ...cambios } : l)));
 
   return (
-    <div className="space-y-5">
-      <div>
-        <h1 className="text-lg font-semibold text-gray-900 flex items-center gap-1.5">
-          Operaciones diversas (Francia)
-          <InfoTooltip>
+    <div>
+      <CabeceraContable
+        titulo="Operaciones diversas"
+        descripcion="Asientos manuales para lo que no sale de una factura, un gasto o un cobro: TVA, IS, socio, cierre."
+        ayuda={
+          <>
             Asientos manuales en el libro diario para lo que no sale de una factura, un gasto o un cobro: cierre del ejercicio,
             TVA, IS, cuenta corriente del socio, reparto del resultado. Se registran igual que el resto: no se pueden editar ni
             borrar, solo anular con su asiento inverso.
-          </InfoTooltip>
-        </h1>
-        {bloqueo && (
-          <p className="text-xs text-gray-500 mt-1">Periodo contable cerrado hasta el {fechaCorta(bloqueo)} (CA3 declaradas o ejercicio cerrado).</p>
-        )}
-      </div>
+          </>
+        }
+      />
+      {bloqueo && (
+        <div className="flex items-start gap-2.5 bg-gray-50 border border-gray-200 rounded-sm px-3.5 py-2.5 mb-4 text-[12.5px] text-gray-700">
+          <Lock size={15} className="text-gray-500 mt-0.5 shrink-0" />
+          Periodo contable cerrado hasta el {fechaCorta(bloqueo)} (CA3 declaradas o ejercicio cerrado).
+        </div>
+      )}
 
-      <section className="bg-surface border border-gray-200 rounded-sm p-4 space-y-3">
-        <p className="text-xs font-semibold uppercase tracking-widest text-gray-400 border-b border-gray-200 pb-1">Nueva operación</p>
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <Select
-            label="Plantilla (opcional)"
-            options={[{ value: '', label: '— Sin plantilla —' }, ...PLANTILLAS.map((p) => ({ value: p.id, label: p.nombre }))]}
-            value={plantillaId}
-            onChange={(e) => aplicarPlantilla(e.target.value)}
-          />
-          <Input label="Fecha" type="date" value={fecha} onChange={(e) => setFecha(e.target.value)} />
-          <Input label="Concepto" value={concepto} onChange={(e) => setConcepto(e.target.value)} placeholder="Ej. Liquidation TVA septembre 2026" />
-        </div>
-        {plantilla && <p className="text-xs text-gray-500">{plantilla.ayuda}</p>}
+      <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)] gap-4 items-start">
+        <section className="bg-surface border border-gray-200 rounded-sm p-4 space-y-3">
+          <h3 className="text-sm font-semibold text-gray-900 border-b border-gray-200 pb-2.5 -mx-4 px-4">Nueva operación</h3>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <Select
+              label="Plantilla (opcional)"
+              options={[{ value: '', label: '— Sin plantilla —' }, ...PLANTILLAS.map((p) => ({ value: p.id, label: p.nombre }))]}
+              value={plantillaId}
+              onChange={(e) => aplicarPlantilla(e.target.value)}
+            />
+            <Input label="Fecha" type="date" value={fecha} onChange={(e) => setFecha(e.target.value)} />
+            <Input label="Concepto" value={concepto} onChange={(e) => setConcepto(e.target.value)} placeholder="Ej. Liquidation TVA septembre 2026" />
+          </div>
+          {plantilla && <p className="text-xs text-gray-500">{plantilla.ayuda}</p>}
 
-        <div className="space-y-2">
-          {lineas.map((l, i) => (
-            <div key={i} className="grid grid-cols-[1fr_120px_120px_32px] gap-2 items-end">
-              <Input
-                label={i === 0 ? 'Cuenta PCG' : undefined}
-                value={l.cuenta}
-                onChange={(e) => cambiarLinea(i, { cuenta: e.target.value.replace(/\D/g, '') })}
-                hint={l.cuenta.length >= 3 ? etiquetaCuenta(l.cuenta) : undefined}
-              />
-              <Input
-                label={i === 0 ? 'Debe' : undefined}
-                type="number"
-                min={0}
-                value={l.debe || ''}
-                onChange={(e) => cambiarLinea(i, { debe: Math.max(0, Number(e.target.value)), haber: 0 })}
-              />
-              <Input
-                label={i === 0 ? 'Haber' : undefined}
-                type="number"
-                min={0}
-                value={l.haber || ''}
-                onChange={(e) => cambiarLinea(i, { haber: Math.max(0, Number(e.target.value)), debe: 0 })}
-              />
-              <button
-                type="button"
-                onClick={() => setLineas((ls) => ls.filter((_, j) => j !== i))}
-                className="text-gray-400 hover:text-red-600 pb-2"
-                title="Quitar línea"
-                disabled={lineas.length <= 2}
-              >
-                <Trash2 size={15} />
-              </button>
-            </div>
-          ))}
-        </div>
-        <div className="flex items-center justify-between flex-wrap gap-2">
-          <Button variant="secondary" size="sm" onClick={() => setLineas((ls) => [...ls, lineaVaciaOd()])}>
-            <Plus size={14} /> Añadir línea
-          </Button>
-          <p className={`text-sm ${descuadre === 0 ? 'text-gray-600' : 'text-red-600 font-medium'}`}>
-            Debe {formatearPrecio(totalDebe)} · Haber {formatearPrecio(totalHaber)}
-            {descuadre !== 0 && ` · descuadre ${formatearPrecio(descuadre)}`}
-          </p>
-        </div>
-        <div className="flex justify-end">
-          <Button onClick={handleGuardar} disabled={guardarMutation.isPending}>
-            {guardarMutation.isPending ? 'Registrando...' : 'Registrar en el libro diario'}
-          </Button>
-        </div>
-      </section>
-
-      <section className="bg-surface border border-gray-200 rounded-sm p-4">
-        <p className="text-xs font-semibold uppercase tracking-widest text-gray-400 border-b border-gray-200 pb-1 mb-3">Operaciones registradas</p>
-        {isLoading ? (
-          <p className="text-sm text-gray-400">Cargando...</p>
-        ) : operaciones.length === 0 ? (
-          <p className="text-sm text-gray-400">Todavía no hay operaciones diversas.</p>
-        ) : (
-          <div className="divide-y divide-gray-100">
-            {operaciones.map((op) => (
-              <div key={op.id} className="py-2.5 flex items-start justify-between gap-3">
-                <div className="min-w-0">
-                  <p className={`text-sm ${op.anulada ? 'text-gray-400 line-through' : 'text-gray-900'}`}>{op.concepto}</p>
-                  <p className="text-xs text-gray-500">
-                    {fechaCorta(op.fecha)} · {formatearPrecio(op.importe)} ·{' '}
-                    {[...new Set((op.lineas ?? []).map((l) => l.cuenta))].join(', ')}
-                    {op.anulada && ' · anulada'}
-                  </p>
-                </div>
-                {!op.anulada && (
-                  <Button variant="secondary" size="sm" onClick={() => handleAnular(op.id, op.concepto)} disabled={anularMutation.isPending}>
-                    Anular
-                  </Button>
-                )}
+          <div className="space-y-2">
+            {lineas.map((l, i) => (
+              <div key={i} className="grid grid-cols-[1fr_120px_120px_32px] gap-2 items-end">
+                <Input
+                  label={i === 0 ? 'Cuenta PCG' : undefined}
+                  value={l.cuenta}
+                  onChange={(e) => cambiarLinea(i, { cuenta: e.target.value.replace(/\D/g, '') })}
+                  hint={l.cuenta.length >= 3 ? etiquetaCuenta(l.cuenta) : undefined}
+                />
+                <Input
+                  label={i === 0 ? 'Debe' : undefined}
+                  type="number"
+                  min={0}
+                  value={l.debe || ''}
+                  onChange={(e) => cambiarLinea(i, { debe: Math.max(0, Number(e.target.value)), haber: 0 })}
+                />
+                <Input
+                  label={i === 0 ? 'Haber' : undefined}
+                  type="number"
+                  min={0}
+                  value={l.haber || ''}
+                  onChange={(e) => cambiarLinea(i, { haber: Math.max(0, Number(e.target.value)), debe: 0 })}
+                />
+                <button
+                  type="button"
+                  onClick={() => setLineas((ls) => ls.filter((_, j) => j !== i))}
+                  className="text-gray-400 hover:text-red-600 pb-2"
+                  title="Quitar línea"
+                  disabled={lineas.length <= 2}
+                >
+                  <Trash2 size={15} />
+                </button>
               </div>
             ))}
           </div>
-        )}
-      </section>
+          <div className="flex items-center justify-between flex-wrap gap-2">
+            <Button variant="secondary" size="sm" onClick={() => setLineas((ls) => [...ls, lineaVaciaOd()])}>
+              <Plus size={14} /> Añadir línea
+            </Button>
+            <p className={`text-sm ${descuadre === 0 ? 'text-gray-600' : 'text-red-600 font-medium'}`}>
+              Debe {formatearPrecio(totalDebe)} · Haber {formatearPrecio(totalHaber)}
+              {descuadre !== 0 && ` · descuadre ${formatearPrecio(descuadre)}`}
+            </p>
+          </div>
+          <div className="flex justify-end">
+            <Button onClick={handleGuardar} disabled={guardarMutation.isPending}>
+              {guardarMutation.isPending ? 'Registrando...' : 'Registrar en el libro diario'}
+            </Button>
+          </div>
+        </section>
+
+        <section className="bg-surface border border-gray-200 rounded-sm p-4">
+          <h3 className="text-sm font-semibold text-gray-900 border-b border-gray-200 pb-2.5 mb-1 -mx-4 px-4">Operaciones registradas</h3>
+          {isLoading ? (
+            <p className="text-sm text-gray-400">Cargando...</p>
+          ) : operaciones.length === 0 ? (
+            <p className="text-sm text-gray-400">Todavía no hay operaciones diversas.</p>
+          ) : (
+            <div className="divide-y divide-gray-100">
+              {operaciones.map((op) => (
+                <div key={op.id} className="py-2.5 flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className={`text-sm ${op.anulada ? 'text-gray-400 line-through' : 'text-gray-900'}`}>{op.concepto}</p>
+                    <p className="text-xs text-gray-500">
+                      {fechaCorta(op.fecha)} · {formatearPrecio(op.importe)} ·{' '}
+                      {[...new Set((op.lineas ?? []).map((l) => l.cuenta))].join(', ')}
+                      {op.anulada && ' · anulada'}
+                    </p>
+                  </div>
+                  {!op.anulada && (
+                    <Button variant="secondary" size="sm" onClick={() => handleAnular(op.id, op.concepto)} disabled={anularMutation.isPending}>
+                      Anular
+                    </Button>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      </div>
     </div>
   );
 }

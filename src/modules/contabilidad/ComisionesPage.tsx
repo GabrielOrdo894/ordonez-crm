@@ -11,6 +11,7 @@ import { useToast } from '../../hooks/useToast';
 import { useConfirmar } from '../../hooks/useConfirm';
 import { fechaVisitaCorta, hoyLocalIso } from '../../lib/fechas';
 import { formatearPrecio } from '../finanzas/lineas';
+import { CabeceraContable } from './CabeceraContable';
 
 // Comisión del 10 % sobre cada cobro de cliente, IVA incluido: 5 % Gabriel + 5 % Santiago
 // (petición de Gabriel, 2026-11-12). Cuentan todos los cobros (acomptes y facturas, Francia y
@@ -154,8 +155,13 @@ export default function ComisionesPage() {
     { key: 'cadaUno', label: 'Cada uno', render: (f: FilaComision) => <span className="text-gray-500">{formatearPrecio(f.comision / 2)}</span> },
   ];
 
+  // Cuerpo de la pantalla tal cual (Gabriel prefiere la actual, 12/12); solo gana la cabecera común.
   return (
     <div>
+      <CabeceraContable
+        titulo="Comisiones"
+        descripcion="10 % de cada cobro con IVA: 5 % Gabriel y 5 % Santiago. Registro interno, sin efecto contable."
+      />
       <div className="flex items-center justify-between gap-2 mb-4 flex-wrap">
         <p className="text-sm text-gray-500">
           10 % de cada cobro de cliente, IVA incluido: 5 % para Gabriel y 5 % para Santiago. Registro interno, sin

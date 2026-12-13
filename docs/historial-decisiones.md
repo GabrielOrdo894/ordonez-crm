@@ -1505,3 +1505,27 @@ Diseño elegido por Gabriel el 12/12 (artefacto «CRM · Ficha de cliente · 8 p
   se ve dentro de la obra anterior hasta que se cree su presupuesto vinculado a la visita.
 - Una nota escrita con una obra elegida se guarda en la visita más reciente de esa obra (`notas_cliente` solo tiene
   `visita_id`). Dentro del modal (`ClienteFicha`, prop `compacto`) las obras van encima del contenido.
+
+## 2026-12-13 — Contabilidad rediseñada: archivador con pestañas, documento y mesa de conciliación
+
+Diseño elegido por Gabriel el 12/12 en el artefacto «CRM · Contabilidad · 8 propuestas» (propuesta 9: pestañas de
+la 1, documento de la 5, banco de la 3; Comisiones se queda como estaba). Solo presentación: ni cálculos ni
+escrituras contables cambian.
+
+- `ContabilidadLayout.tsx`: ruta de layout que envuelve todas las `/contabilidad/*` (pasa el contexto de
+  `AppLayout` a las hijas con `useOutletContext`). Migas «Contabilidad / Ejercicio», píldoras de periodo
+  (bloqueado hasta / abierto desde, de `empresa_config.fecha_bloqueo_contable`), pestañas de archivador (Ingresos,
+  Comisiones, Gastos, Resultado, Banco | Diario, Mayor, Op. diversas, Cierre con «FR») y hoja blanca. Contadores
+  de Gastos y Banco con las mismas queryKey/select que el badge del Sidebar y Cierre mensual.
+- `CabeceraContable.tsx`: cabecera común de cada pestaña (título de 28 px, descripción, ⓘ y acciones).
+- `Table` admite `cabecera="suave"` (verde claro, sin cebra), usada en las tablas de Contabilidad y Gastos. Fuera
+  de la regla general del CRM a propósito (Gabriel: «cabeceras tal cual la opción 9»). Comisiones mantiene la de
+  la regla.
+- Resultado: cascada ingresos → gastos por categoría (6 + «Otros») → resultado y cuenta de resultados numerada
+  (A/B/C, botón de copiar importe), junto a la tabla mes a mes de siempre.
+- Movimientos bancarios: arqueo arriba (último saldo del extracto − 512 del libro = diferencia, mismo cálculo que
+  Cierre mensual) y resumen de lo pendiente; los pendientes en mesa de dos columnas (extracto | CRM) con
+  «Conciliar» (acepta la sugerencia), «Buscar otro» / «Conciliar a mano» (abre `ConciliarMovimientoModal`) e
+  «Ignorar»; casilla por movimiento para las acciones en bloque. Historial plegable con los filtros y la tabla de
+  antes (Deshacer incluido). Sin la animación de parejas ni las de la cascada: CLAUDE.md prohíbe animaciones
+  decorativas.
