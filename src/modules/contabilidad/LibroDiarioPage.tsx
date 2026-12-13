@@ -8,7 +8,6 @@ import { KpiRow } from '../../components/ui/Kpi';
 import { Button } from '../../components/ui/Button';
 import { Select } from '../../components/ui/Select';
 import { BotonExportar } from '../../components/ui/BotonExportar';
-import { InfoTooltip } from '../../components/ui/InfoTooltip';
 import { etiquetaCuenta } from '../../lib/asientosContables';
 import { fechaVisitaCorta } from '../../lib/fechas';
 import { aperturaComoAsientosFec, codificarLatin9, construirFec, nombreFicheroFec, validarFec, type ProblemaFec } from '../../lib/fec';
@@ -19,6 +18,7 @@ import { limitesEjercicio } from '../fiscalidad/calculos';
 import { useGastosSinClasificar } from './useGastosSinClasificar';
 import { useAsientosContables } from './useAsientosContables';
 import { formatearPrecio, formatearPrecioEntero } from '../finanzas/lineas';
+import { CabeceraContable } from './CabeceraContable';
 
 const PRIMER_EJERCICIO = 2026;
 
@@ -163,15 +163,16 @@ export default function LibroDiarioPage() {
 
   return (
     <div>
-      <div className="mb-4">
-        <h1 className="text-lg font-semibold text-gray-900 flex items-center gap-1.5">
-          Libro diario
-          <InfoTooltip>
+      <CabeceraContable
+        titulo="Libro diario"
+        descripcion="Asientos en orden cronológico (PCG francés). Solo lectura: un asiento se corrige con otro, nunca se edita."
+        ayuda={
+          <>
             Registro cronológico de asientos contables (PCG francés), generado automáticamente al crear facturas y
             gastos de Francia. Solo lectura — un asiento nunca se edita ni se borra, se corrige con uno nuevo.
-          </InfoTooltip>
-        </h1>
-      </div>
+          </>
+        }
+      />
 
       {truncado && (
         <div className="bg-red-50 border border-red-200 text-red-700 text-sm rounded-sm px-3 py-2 mb-4">
@@ -277,6 +278,7 @@ export default function LibroDiarioPage() {
 
       <div className="bg-surface border border-gray-200 rounded-sm overflow-hidden">
         <Table
+          cabecera="suave"
           loading={isLoading}
           data={filtrados}
           emptyMessage="Sin asientos todavía (se generan al crear facturas y gastos de Francia)"

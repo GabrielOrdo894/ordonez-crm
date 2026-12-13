@@ -8,6 +8,7 @@ import { BotonExportar } from '../../components/ui/BotonExportar';
 import { porcentajeIva } from '../finanzas/iva';
 import { fechaVisitaCorta, hoyLocalIso } from '../../lib/fechas';
 import { formatearPrecio, formatearPrecioEntero } from '../finanzas/lineas';
+import { CabeceraContable } from './CabeceraContable';
 
 // Un pago real (pagos_factura) con los datos de su factura embebidos — un ingreso real es un PAGO,
 // no una factura: antes esta pantalla mostraba una fila por factura cobrada usando su único
@@ -88,6 +89,10 @@ export default function LibroIngresosPage() {
 
   return (
     <div>
+      <CabeceraContable
+        titulo="Libro de Ingresos"
+        descripcion="Un ingreso es un cobro real, con su fecha de cobro, no una factura. Sale de los pagos de facturas no anulados."
+      />
       <div className="flex items-center gap-2 mb-4 flex-wrap">
         <div className="relative flex-1 max-w-xs">
           <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400" />
@@ -115,6 +120,7 @@ export default function LibroIngresosPage() {
 
       <div className="bg-surface border border-gray-200 rounded-sm overflow-hidden">
         <Table
+          cabecera="suave"
           loading={isLoading}
           data={filtrados}
           emptyMessage="Sin ingresos registrados todavía (se rellena al registrar pagos de facturas)"

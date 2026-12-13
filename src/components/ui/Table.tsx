@@ -21,6 +21,9 @@ type TableProps<T> = {
   /** Clases extra por fila (ej. destacar en negrita las filas nuevas) — opcional, no afecta a
    * las páginas que no lo pasan. */
   rowClassName?: (row: T) => string;
+  /** 'suave': cabecera en verde claro y filas sin cebra (diseño de Contabilidad elegido por Gabriel
+   * el 12/12). Por defecto, la cabecera de la regla del CRM (bg-brand, texto blanco). */
+  cabecera?: 'marca' | 'suave';
 };
 
 type Direccion = 'asc' | 'desc';
@@ -35,7 +38,9 @@ export function Table<T extends { id: string | number }>({
   onToggleFila,
   onToggleTodas,
   rowClassName,
+  cabecera = 'marca',
 }: TableProps<T>) {
+  const suave = cabecera === 'suave';
   const seleccionable = !!seleccion && !!onToggleFila && !!onToggleTodas;
   const [ordenColumna, setOrdenColumna] = useState<string | null>(null);
   const [direccion, setDireccion] = useState<Direccion>('asc');
@@ -73,7 +78,9 @@ export function Table<T extends { id: string | number }>({
     <div className="overflow-x-auto">
     <table className="w-full border-collapse min-w-[640px]">
       <thead>
-        <tr className="bg-brand text-white text-xs uppercase tracking-wide">
+        <tr
+          className={`text-xs uppercase tracking-wide ${suave ? 'bg-brand-light text-brand' : 'bg-brand text-white'}`}
+        >
           {seleccionable && (
             <th className="w-8 px-3 py-2">
               <input
@@ -90,7 +97,9 @@ export function Table<T extends { id: string | number }>({
               <th
                 key={col.key}
                 onClick={() => handleOrdenar(col)}
-                className={`text-left px-3 py-2 font-medium ${esOrdenable ? 'cursor-pointer select-none hover:bg-brand-dark' : ''}`}
+                className={`text-left px-3 py-2 ${suave ? 'font-semibold' : 'font-medium'} ${
+                  esOrdenable ? `cursor-pointer select-none ${suave ? 'hover:bg-brand-hover' : 'hover:bg-brand-dark'}` : ''
+                }`}
               >
                 <span className="flex items-center gap-1">
                   {col.label}
@@ -113,7 +122,7 @@ export function Table<T extends { id: string | number }>({
       <tbody>
         {loading &&
           Array.from({ length: 5 }).map((_, i) => (
-            <tr key={i} className="odd:bg-gray-50">
+            <tr key={i} className={suave ? 'border-t border-gray-100' : 'odd:bg-gray-50'}>
               {seleccionable && <td className="px-3 py-2.5" />}
               {columns.map((col) => (
                 <td key={col.key} className="px-3 py-2.5">
@@ -136,7 +145,7 @@ export function Table<T extends { id: string | number }>({
             <tr
               key={row.id}
               onClick={() => onRowClick?.(row)}
-              className={`group odd:bg-gray-50 hover:bg-brand-light text-sm ${onRowClick ? 'cursor-pointer' : ''} ${
+              className={`group ${suave ? 'border-t border-gray-100' : 'odd:bg-gray-50'} hover:bg-brand-light text-sm ${onRowClick ? 'cursor-pointer' : ''} ${
                 seleccion?.has(row.id) ? 'bg-brand-light' : ''
               } ${rowClassName?.(row) ?? ''}`}
             >

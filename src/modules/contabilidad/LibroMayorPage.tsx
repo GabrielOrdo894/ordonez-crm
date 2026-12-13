@@ -5,7 +5,6 @@ import { supabase } from '../../lib/supabase';
 import { Table } from '../../components/ui/Table';
 import { Select } from '../../components/ui/Select';
 import { BotonExportar } from '../../components/ui/BotonExportar';
-import { InfoTooltip } from '../../components/ui/InfoTooltip';
 import { etiquetaCuenta } from '../../lib/asientosContables';
 import { limitesEjercicio } from '../fiscalidad/calculos';
 import { useGastosSinClasificar } from './useGastosSinClasificar';
@@ -18,6 +17,7 @@ import { fechaVisitaCorta } from '../../lib/fechas';
 import { conAvisoDescarga } from '../../lib/conAvisoDescarga';
 import { construirGranLibro } from '../../lib/granLibro';
 import { generarPdfGranLibro } from '../../lib/generarPdfGranLibro';
+import { CabeceraContable } from './CabeceraContable';
 
 const PRIMER_EJERCICIO = 2026;
 
@@ -151,9 +151,9 @@ export default function LibroMayorPage() {
             <ArrowLeft size={14} className="inline mr-1 -mt-0.5" />
             Libro mayor
           </Button>
-          <h1 className="text-lg font-semibold text-gray-900">
+          <h2 className="text-[22px] leading-tight font-bold tracking-tight text-gray-900">
             {etiquetaCuenta(detalle.cuenta)} — ejercicio {anio}
-          </h1>
+          </h2>
           <div className="ml-auto">
             <BotonExportar
               nombreArchivo={`gran_libro_${detalle.cuenta}_${anio}.csv`}
@@ -165,7 +165,7 @@ export default function LibroMayorPage() {
         <div className="bg-surface border border-gray-200 rounded-sm overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
-              <tr className="bg-brand text-white text-xs uppercase tracking-wide">
+              <tr className="bg-brand-light text-brand text-xs uppercase tracking-wide font-semibold">
                 <th className="text-left px-3 py-2">Fecha</th>
                 <th className="text-left px-3 py-2">Diario</th>
                 <th className="text-left px-3 py-2">Nº</th>
@@ -186,7 +186,7 @@ export default function LibroMayorPage() {
                 <td className="px-3 py-1.5 text-right">{formatearPrecio(detalle.aNouveau)}</td>
               </tr>
               {detalle.movimientos.map((m, i) => (
-                <tr key={i} className="border-t border-gray-100 odd:bg-gray-50 hover:bg-brand-light">
+                <tr key={i} className="border-t border-gray-100 hover:bg-brand-light">
                   <td className="px-3 py-1.5 whitespace-nowrap">{fechaVisitaCorta(m.fecha)}</td>
                   <td className="px-3 py-1.5">{m.diario}</td>
                   <td className="px-3 py-1.5 whitespace-nowrap">{m.numero}</td>
@@ -213,18 +213,19 @@ export default function LibroMayorPage() {
 
   return (
     <div>
-      <div className="mb-4 flex items-start justify-between gap-2 flex-wrap">
-        <div>
-          <h1 className="text-lg font-semibold text-gray-900 flex items-center gap-1.5">
-            Libro mayor
-            <InfoTooltip>
-              Asientos del libro diario agrupados por cuenta PCG, con saldo (debe − haber). Cuentas de gasto/venta:
-              saldo positivo = gasto/venta acumulado. Cuenta 512 (banco): saldo = caja aproximada de la actividad de
-              Francia registrada aquí. Pulsa una cuenta para ver sus movimientos del ejercicio (gran libro).
-            </InfoTooltip>
-          </h1>
-        </div>
-        <div className="flex items-center gap-2">
+      <CabeceraContable
+        titulo="Libro mayor"
+        descripcion="Saldo de cada cuenta PCG (debe − haber). Pulsa una cuenta para ver sus movimientos del ejercicio."
+        ayuda={
+          <>
+            Asientos del libro diario agrupados por cuenta PCG, con saldo (debe − haber). Cuentas de gasto/venta:
+            saldo positivo = gasto/venta acumulado. Cuenta 512 (banco): saldo = caja aproximada de la actividad de
+            Francia registrada aquí. Pulsa una cuenta para ver sus movimientos del ejercicio (gran libro).
+          </>
+        }
+      />
+      <div className="mb-4 flex items-start justify-end gap-2 flex-wrap">
+        <div className="flex items-center gap-2 flex-wrap">
           <Select
             options={Array.from({ length: new Date().getFullYear() - PRIMER_EJERCICIO + 1 }, (_, i) => PRIMER_EJERCICIO + i).map((a) => ({
               value: String(a),
@@ -284,6 +285,7 @@ export default function LibroMayorPage() {
 
       <div className="bg-surface border border-gray-200 rounded-sm overflow-hidden">
         <Table
+          cabecera="suave"
           loading={isLoading}
           data={cuentas}
           onRowClick={(c) => setCuentaAbierta(c.cuenta)}

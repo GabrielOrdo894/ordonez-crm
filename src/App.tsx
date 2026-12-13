@@ -67,6 +67,7 @@ const LibroDiarioPage = lazy(() => import('./modules/contabilidad/LibroDiarioPag
 const LibroMayorPage = lazy(() => import('./modules/contabilidad/LibroMayorPage'));
 const OperacionesDiversasPage = lazy(() => import('./modules/contabilidad/OperacionesDiversasPage'));
 const CierreMensualPage = lazy(() => import('./modules/contabilidad/CierreMensualPage'));
+const ContabilidadLayout = lazy(() => import('./modules/contabilidad/ContabilidadLayout'));
 const FiscalidadPage = lazy(() => import('./modules/fiscalidad/FiscalidadPage'));
 const ConfiguracionPage = lazy(() => import('./modules/configuracion/ConfiguracionPage'));
 const ConstructorPlantillasPage = lazy(
@@ -195,15 +196,17 @@ export default function App() {
             <Route path="/finanzas/presupuestos" element={<PresupuestosPage />} />
             <Route path="/finanzas/facturas" element={<FacturasPage />} />
             <Route path="/finanzas/proveedores" element={<ProveedoresPage />} />
-            <Route path="/contabilidad/ingresos" element={<LibroIngresosPage />} />
-            <Route path="/contabilidad/comisiones" element={<ComisionesPage />} />
-            <Route path="/contabilidad/gastos" element={<GastosPage />} />
-            <Route path="/contabilidad/resultado" element={<ResultadoPage />} />
-            <Route path="/contabilidad/banco" element={<BancoPage />} />
-            <Route path="/contabilidad/diario" element={<LibroDiarioPage />} />
-            <Route path="/contabilidad/mayor" element={<LibroMayorPage />} />
-            <Route path="/contabilidad/operaciones" element={<OperacionesDiversasPage />} />
-            <Route path="/contabilidad/cierre-mensual" element={<CierreMensualPage />} />
+            <Route element={<ContabilidadLayout />}>
+              <Route path="/contabilidad/ingresos" element={<LibroIngresosPage />} />
+              <Route path="/contabilidad/comisiones" element={<ComisionesPage />} />
+              <Route path="/contabilidad/gastos" element={<GastosPage />} />
+              <Route path="/contabilidad/resultado" element={<ResultadoPage />} />
+              <Route path="/contabilidad/banco" element={<BancoPage />} />
+              <Route path="/contabilidad/diario" element={<LibroDiarioPage />} />
+              <Route path="/contabilidad/mayor" element={<LibroMayorPage />} />
+              <Route path="/contabilidad/operaciones" element={<OperacionesDiversasPage />} />
+              <Route path="/contabilidad/cierre-mensual" element={<CierreMensualPage />} />
+            </Route>
             <Route path="/fiscalidad" element={<Navigate to="/fiscalidad/dashboard" replace />} />
             <Route path="/fiscalidad/:tab" element={<FiscalidadPage />} />
             <Route path="/dashboard" element={<DashboardHubPage />} />
