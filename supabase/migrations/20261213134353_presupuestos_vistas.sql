@@ -1,7 +1,7 @@
 -- Vistas guardadas de la lista de Presupuestos (2026-12-13, diseño «Dos países» elegido por Gabriel el 12/12).
 -- Compartidas con todo el equipo («las ve todos»): cualquier miembro las ve, crea y borra.
 -- `filtros` guarda el estado de la lista: {modo, solo, estado, tipo, subfiltro, busqueda, desde, hasta}.
--- PENDIENTE DE APLICAR EN PRODUCCIÓN: el fichero lleva una versión provisional; al aplicarla, renombrarlo con la
+-- Aplicada en producción el 2026-12-13.
 -- versión real. La lista funciona sin la tabla (el selector de vistas sale desactivado).
 create table if not exists public.presupuestos_vistas (
   id uuid primary key default gen_random_uuid(),

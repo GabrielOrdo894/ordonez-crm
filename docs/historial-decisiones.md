@@ -1552,3 +1552,12 @@ Implementado lo que Gabriel eligió el 12/12 en los artefactos «CRM · Ajustes 
   pantalla muestra el registro vacío. Regla: un guardado nuevo en Configuración llama a `registrarCambiosConfig`.
 - **Búsqueda**: «Buscar en ajustes» con `/` o Ctrl+K (en Configuración se adelanta al buscador global salvo con el
   foco en un campo de texto); abre la sección y resalta el ajuste.
+
+## 2026-12-13 — Rediseños del 12/12 pasados al CRM y publicados
+
+Gabriel vio que el CRM seguía con las pantallas antiguas: los diseños elegidos el 12/12 en los artefactos nunca se
+habían programado. Se implementaron en paralelo y se unieron en `integracion-13dic`: tipografía C (cifras
+tabulares), Ajustes propuesta 9 (centro de control, buscador, registro de cambios, Datos de empresa nuevos),
+Presupuestos propuesta 7, ficha de cliente por obra (propuesta 8), Facturas 1, Proveedores 2, Visitas 3 +
+calendario 9 y Contabilidad (pestañas 1, estilo 5, banco 3, cabeceras 9). Migraciones `presupuestos_vistas` y
+`config_cambios` aplicadas en producción con su versión real. Móvil queda pendiente de que Gabriel diga la propuesta.
