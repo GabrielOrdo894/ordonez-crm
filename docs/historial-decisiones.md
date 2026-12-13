@@ -1463,3 +1463,29 @@ de la estructura de la 3).
   selector de Gastos (`GRUPOS_CATEGORIA`) más «Sin cuenta habitual». Sin «contacto» en la BD: la tarjeta muestra la
   dirección. Ficha nueva con cifras del año, gasto por mes, datos fiscales y últimos gastos con justificante. Se
   mantienen exportar CSV (con la cuenta habitual), ZIP, papelera y borrado masivo (casilla en cada tarjeta).
+
+## 2026-12-13 — Lista de Presupuestos «Dos países» (propuesta 7, elegida por Gabriel el 12/12)
+
+- `PresupuestosPage.tsx`: vista «Por país» (Francia | España en dos columnas, cada una con sus KPIs y su tabla) y
+  «Juntos» (una tabla con la columna de país). La franja «Francia + España» va siempre arriba, en las dos vistas.
+  Pulsar el nombre del país, su etiqueta FR/ES o la etiqueta de una fila deja solo ese país («← Ver los dos países»
+  vuelve). Estado y tipo pasan a segmentos con contador; se mantienen búsqueda (número, cliente, dirección, sin
+  acentos), fechas de emisión, ZIP (toma el país si hay uno solo), selección múltiple, ordenar columnas, papelera y
+  ficha a página completa.
+- KPIs adaptados al filtro (`listaKpis.ts`, con tests): Todos (aceptado, en espera, TVA/IVA prevista, reparto por
+  estado), Aceptados (sin primer cobro, primer cobro recibido, todo cobrado, falta por cobrar), Pendientes (en
+  espera, caducan esta semana, caducados, con enlace de firma), Borradores (sin enviar, sin enlace, orientativos por
+  convertir = aceptados sin presupuesto normal con `presupuesto_origen_id`) y Rechazados (nº, importe perdido, % sobre
+  enviados). Lo cobrado sale de `pagos_factura` no anulados de las facturas del presupuesto (sin rectificativas),
+  queryKey `['pagos_factura', 'por-presupuesto']`. Las tarjetas de fase filtran la lista (chip para quitarlo). El badge
+  Pagado / Primer pago recibido de las filas usa la misma fase.
+- Filas: dos acciones rápidas siempre visibles según estado y fase (`AccionesFila` con `siempreVisible`) + menú. Al
+  menú se añaden «Copiar enlace de firma», «Relanzar» y «Volver a borrador» (antes era acción rápida de aceptados y
+  rechazados; sigue bloqueado si está firmado).
+- «Relanzar» (pendientes): `RelanzarModal` + `relance.ts` preparan asunto y mensaje en el idioma del presupuesto;
+  «Copiar mensaje» copia HTML con el enlace de firma como texto enlazado, «Copiar y abrir Gmail» abre una redacción
+  con destinatario y asunto, WhatsApp abre wa.me con el texto. Nunca envía nada. La primera vez deja una entrada
+  `email` «Relance preparado» en `presupuesto_registro`.
+- Vistas guardadas compartidas por todo el equipo: tabla `presupuestos_vistas` (migración
+  `20261213150000_presupuestos_vistas.sql`, RLS `es_miembro_equipo()`), **sin aplicar en producción**: hasta entonces
+  el botón «Vistas» sale desactivado y la lista funciona igual.
