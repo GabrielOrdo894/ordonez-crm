@@ -12,6 +12,7 @@ import { CONFIG_PORTADA_DEFECTO, FOTO_PORTADA_DEFECTO, configPortadaDesde } from
 import { ENTIDAD_EJEMPLO } from '../finanzas/datosEjemploDocumento';
 import { PortadaPreview } from './PortadaPreview';
 import { notificarCambioConfig } from '../../lib/notificaciones';
+import { registrarCambiosConfig } from '../../lib/registroCambiosConfig';
 import { guardarConfigDatos } from '../../lib/empresaConfig';
 import { useHidratarUnaVez } from '../../hooks/useHidratarUnaVez';
 import { pathEmpresaDesdeUrl } from './storagePaths';
@@ -104,6 +105,9 @@ export default function ConstructorPortadaPage() {
       await actualizarDatos({ logo_oficial_url: data.publicUrl });
       toast.success('Logo oficial actualizado');
       notificarCambioConfig(user, 'cambió el logo oficial en el Constructor de portadas.');
+      registrarCambiosConfig(user, 'bloque-plantillas', [{ ajuste: 'Logo oficial de los documentos', antes: 'Versión anterior', despues: 'Versión guardada' }]).then(() =>
+        queryClient.invalidateQueries({ queryKey: ['config_cambios'] }),
+      );
       // Cada subida usaba un nombre con Date.now() distinto — sin borrar el anterior, el bucket
       // acumulaba un archivo huérfano por cada cambio de logo (bug real corregido 2026-08-18).
       // Best-effort: un fallo aquí no debe impedir usar el logo recién subido.
@@ -159,6 +163,9 @@ export default function ConstructorPortadaPage() {
     onSuccess: () => {
       toast.success('Portada guardada');
       notificarCambioConfig(user, 'actualizó el Constructor de portadas (foto, filtro o frase).');
+      registrarCambiosConfig(user, 'bloque-plantillas', [{ ajuste: 'Portada del presupuesto', antes: 'Versión anterior', despues: 'Versión guardada' }]).then(() =>
+        queryClient.invalidateQueries({ queryKey: ['config_cambios'] }),
+      );
       // Solo se borra la foto anterior AQUÍ, tras un guardado real confirmado — borrarla ya al
       // subir la nueva (como si hiciera guardarConfigDatos de inmediato) rompería la portada si
       // el usuario sube una foto y luego sale sin pulsar "Guardar" (bug real corregido

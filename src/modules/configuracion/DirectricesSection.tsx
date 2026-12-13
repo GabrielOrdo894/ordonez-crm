@@ -2,6 +2,8 @@ import { useEffect } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../../lib/supabase';
 import { useToast } from '../../hooks/useToast';
+import { useAuth } from '../../hooks/useAuth';
+import { registrarCambiosConfig } from '../../lib/registroCambiosConfig';
 
 type CatalogoItem = { clave: string; titulo: string; contenido: string };
 
@@ -46,6 +48,7 @@ type DirectrizRow = { id: string; clave: string; activo: boolean };
 
 export function DirectricesSection() {
   const toast = useToast();
+  const { user } = useAuth();
   const queryClient = useQueryClient();
 
   const { data: filas, isLoading, error: errorFilas } = useQuery({
@@ -78,10 +81,12 @@ export function DirectricesSection() {
           .insert({ clave: item.clave, titulo: item.titulo, contenido: item.contenido, activo: activar, orden: 100 });
         if (error) throw error;
       }
+      await registrarCambiosConfig(user, 'bloque-directrices', [{ ajuste: item.titulo, antes: fila?.activo ?? false, despues: activar }]);
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['directrices', 'catalogo'] });
       queryClient.invalidateQueries({ queryKey: ['directrices'] });
+      queryClient.invalidateQueries({ queryKey: ['config_cambios'] });
     },
     onError: (error: Error) => toast.error(error.message),
   });

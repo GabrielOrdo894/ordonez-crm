@@ -6,6 +6,7 @@ import { useAuth } from '../../hooks/useAuth';
 import { useHidratarUnaVez } from '../../hooks/useHidratarUnaVez';
 import { guardarConfigDatos } from '../../lib/empresaConfig';
 import { notificarCambioConfig } from '../../lib/notificaciones';
+import { registrarCambiosConfig } from '../../lib/registroCambiosConfig';
 import { catalogosVisitasDesde, type CatalogosVisitas } from '../visitas/catalogos';
 import { Button } from '../../components/ui/Button';
 import { CampoLista } from './CampoLista';
@@ -62,9 +63,24 @@ export function CatalogosVisitasSection() {
       const vacio = (Object.entries(nuevo) as [string, string[]][]).find(([, lista]) => lista.length === 0);
       if (vacio) throw new Error(`"${vacio[0]}" no puede quedarse sin ninguna opción — añade al menos una o deja las anteriores.`);
       await guardarConfigDatos({ visitas_catalogos: nuevo });
+      const antes = catalogosVisitasDesde((config?.datos as { visitas_catalogos?: unknown } | null)?.visitas_catalogos);
+      const etiquetas: [keyof CatalogosVisitas, string][] = [
+        ['zonasEs', 'Zonas España'],
+        ['zonasFr', 'Zonas Francia'],
+        ['tiposReforma', 'Tipos de reforma'],
+        ['empleados', 'Empleados'],
+        ['horasHabituales', 'Horas habituales (lunes a viernes)'],
+        ['horasSabado', 'Horas de sábado'],
+      ];
+      await registrarCambiosConfig(
+        user,
+        'bloque-catalogos-visitas',
+        etiquetas.map(([k, ajuste]) => ({ ajuste, antes: antes[k].join(', '), despues: nuevo[k].join(', ') })),
+      );
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['empresa_config'] });
+      queryClient.invalidateQueries({ queryKey: ['config_cambios'] });
       toast.success('Catálogos de Visitas guardados');
       notificarCambioConfig(user, 'actualizó los catálogos de Visitas en Configuración.');
     },

@@ -141,7 +141,17 @@
 body {
   background-color: rgb(var(--color-app));
   font-family: 'Poppins', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  /* Tipografía «opción C» (elegida por Gabriel el 12/12/2026): todo en Poppins con cifras de ancho fijo, para
+     que importes, tablas y KPIs queden en columna. Se hereda en todo el CRM; inputs y botones la toman abajo. */
+  font-variant-numeric: tabular-nums;
   overflow-x: hidden;
+}
+
+input,
+textarea,
+select,
+button {
+  font-variant-numeric: inherit;
 }
 
 /* Vistas previas de documentos (presupuesto, factura, planning, portada) — simulan una página de

@@ -15,6 +15,7 @@ import type { ConfigPlantillaPlanning } from '../planning/configPlanning';
 import { ENTIDAD_EJEMPLO } from '../finanzas/datosEjemploDocumento';
 import { FASES_EJEMPLO, PROYECTO_EJEMPLO } from '../planning/datosEjemploPlanning';
 import { notificarCambioConfig } from '../../lib/notificaciones';
+import { registrarCambiosConfig } from '../../lib/registroCambiosConfig';
 import { guardarConfigDatos } from '../../lib/empresaConfig';
 import { useHidratarUnaVez } from '../../hooks/useHidratarUnaVez';
 import { ColorInput } from './ColorInput';
@@ -110,6 +111,9 @@ export default function ConstructorPlanningPage() {
       queryClient.invalidateQueries({ queryKey: ['empresa_config'] });
       toast.success('Plantilla de planning guardada');
       notificarCambioConfig(user, 'actualizó el Constructor de planning.');
+      registrarCambiosConfig(user, 'bloque-plantillas', [{ ajuste: 'Constructor de planning', antes: 'Versión anterior', despues: 'Versión guardada' }]).then(() =>
+        queryClient.invalidateQueries({ queryKey: ['config_cambios'] }),
+      );
     },
     onError: (error) => toast.error(error.message),
   });

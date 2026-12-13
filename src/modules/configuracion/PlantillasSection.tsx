@@ -10,6 +10,7 @@ import { DocumentoPreview, PLANTILLAS_DOCUMENTO, configPlantillaDesde } from '..
 import type { PlantillaDocumento } from '../finanzas/DocumentoPreview';
 import { ENTIDAD_EJEMPLO, LINEAS_EJEMPLO, TOTAL_SIN_IVA_EJEMPLO, TOTAL_CON_IVA_EJEMPLO } from '../finanzas/datosEjemploDocumento';
 import { notificarCambioConfig } from '../../lib/notificaciones';
+import { registrarCambiosConfig } from '../../lib/registroCambiosConfig';
 import { guardarConfigDatos } from '../../lib/empresaConfig';
 
 type PlantillasSectionProps = {
@@ -31,9 +32,14 @@ export function PlantillasSection({ config }: PlantillasSectionProps) {
         const configFresca = configPlantillaDesde((datosActuales as { plantilla_documento?: unknown }).plantilla_documento);
         return { plantilla_documento: { ...configFresca, estructura } };
       });
+      const etiqueta = (v: PlantillaDocumento) => PLANTILLAS_DOCUMENTO.find((p) => p.value === v)?.label ?? v;
+      await registrarCambiosConfig(user, 'bloque-plantillas', [
+        { ajuste: 'Estructura de presupuestos y facturas', antes: etiqueta(configActual.estructura), despues: etiqueta(estructura) },
+      ]);
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['empresa_config'] });
+      queryClient.invalidateQueries({ queryKey: ['config_cambios'] });
       toast.success('Plantilla actualizada');
       notificarCambioConfig(user, 'cambió la estructura de plantilla de presupuestos y facturas.');
     },

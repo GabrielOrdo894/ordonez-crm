@@ -1529,3 +1529,26 @@ escrituras contables cambian.
   «Ignorar»; casilla por movimiento para las acciones en bloque. Historial plegable con los filtros y la tabla de
   antes (Deshacer incluido). Sin la animación de parejas ni las de la cascada: CLAUDE.md prohíbe animaciones
   decorativas.
+
+## 2026-12-13 — Configuración rediseñada («propuesta 9») y cifras tabulares en todo el CRM
+
+Implementado lo que Gabriel eligió el 12/12 en los artefactos «CRM · Ajustes · 8 propuestas» (propuesta 9) y
+«CRM · Fuentes para las cifras» (opción C).
+- **Tipografía**: `body { font-variant-numeric: tabular-nums }` en `globals.css` (también inputs y botones). Todo
+  sigue en Poppins; solo cambian las cifras, que quedan en columna en importes, tablas y KPIs.
+- **Configuración**: columna de grupos con «Centro de control» primero (aviso rojo si una integración está caída),
+  pestañas de sección arriba y la sección en la URL (`/configuracion?seccion=bloque-…`; `bloque-espana`,
+  `bloque-francia` y `bloque-gcal` redirigen a los nuevos `bloque-datos` y `bloque-integraciones`). Ficheros:
+  `ajustesNav.ts` (grupos e índice de búsqueda), `CentroControl.tsx`, `IntegracionesHub.tsx`,
+  `DatosEmpresaFicha.tsx` + `datosEmpresa.ts`, `RegistroCambiosSection.tsx`, `BuscadorAjustes.tsx`,
+  `useEstadoAjustes.ts`.
+- **Estado de las conexiones**: sale de `google_config` (`*_caido_desde` que anota automatizaciones-crm),
+  `empresa_config.firma_caida_desde` (Documenso, mismo select que la campana) y `banco_conexiones`. Super PDP no
+  tiene estado en el CRM: sale «Sin activar» hasta que se conecte.
+- **Datos de empresa**: ficha que se lee primero y se edita por bloque (Francia, España, Cuentas bancarias,
+  Contacto); IBAN oculto con «Mostrar»; el guardado fusiona campo a campo sobre los datos frescos.
+- **Registro de cambios**: tabla `config_cambios` (migración `20261213210000_config_cambios.sql`, pendiente de
+  aplicar). `registrarCambiosConfig()` anota solo lo que cambió; sin la tabla, el insert falla en silencio y la
+  pantalla muestra el registro vacío. Regla: un guardado nuevo en Configuración llama a `registrarCambiosConfig`.
+- **Búsqueda**: «Buscar en ajustes» con `/` o Ctrl+K (en Configuración se adelanta al buscador global salvo con el
+  foco en un campo de texto); abre la sección y resalta el ajuste.

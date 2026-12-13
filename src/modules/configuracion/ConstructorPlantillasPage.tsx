@@ -12,6 +12,7 @@ import { DocumentoPreview, CONFIG_PLANTILLA_DEFECTO, configPlantillaDesde } from
 import type { ConfigPlantilla, TamanoTitulo, AlineacionEncabezado } from '../finanzas/DocumentoPreview';
 import { ENTIDAD_EJEMPLO, LINEAS_EJEMPLO, TOTAL_SIN_IVA_EJEMPLO, TOTAL_CON_IVA_EJEMPLO } from '../finanzas/datosEjemploDocumento';
 import { notificarCambioConfig } from '../../lib/notificaciones';
+import { registrarCambiosConfig } from '../../lib/registroCambiosConfig';
 import { guardarConfigDatos } from '../../lib/empresaConfig';
 import { useHidratarUnaVez } from '../../hooks/useHidratarUnaVez';
 import { ColorInput } from './ColorInput';
@@ -101,6 +102,9 @@ export default function ConstructorPlantillasPage() {
       queryClient.invalidateQueries({ queryKey: ['empresa_config'] });
       toast.success('Plantilla guardada');
       notificarCambioConfig(user, 'actualizó el Constructor de plantillas (presupuestos y facturas).');
+      registrarCambiosConfig(user, 'bloque-plantillas', [{ ajuste: 'Constructor de plantillas', antes: 'Versión anterior', despues: 'Versión guardada' }]).then(() =>
+        queryClient.invalidateQueries({ queryKey: ['config_cambios'] }),
+      );
     },
     onError: (error) => toast.error(error.message),
   });
