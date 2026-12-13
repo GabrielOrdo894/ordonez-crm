@@ -6,8 +6,10 @@ import { supabase } from '../../lib/supabase';
 import { Button } from '../../components/ui/Button';
 import { Badge, estadoToVariant } from '../../components/ui/Badge';
 import { CalendarioMini } from './CalendarioMini';
-import { VistaSemanal } from './VistaSemanal';
-import { fechaVisitaCorta } from '../../lib/fechas';
+import { SemanaEquipo } from './SemanaEquipo';
+import { VisitasCabecera } from './VisitasCabecera';
+import { estadoVisible, lunesDe } from './semanaVisitas';
+import { fechaVisitaCorta, hoyLocalIso } from '../../lib/fechas';
 import { useEcheances } from '../fiscalidad/useEcheances';
 import { ordenarPorProximidad, urlRutaGoogleMaps } from '../../lib/rutaDelDia';
 import type { Visita } from './types';
@@ -31,10 +33,10 @@ export default function CalendarioPage() {
   const { abrirEditarVisita, abrirNuevaVisita } = useOutletContext<VisitaModalContext>();
   const navigate = useNavigate();
   const [diaSeleccionado, setDiaSeleccionado] = useState<string | null>(null);
-  // Vista semanal tipo agenda — la rejilla mensual no permite ver huecos libres en un día concreto
-  // ni detectar visitas muy juntas en hora, algo necesario para repartir visitas entre 2-3 personas
-  // (mejora real, auditoría de Calendario 2026-08-18).
-  const [vista, setVista] = useState<'mes' | 'semana'>('mes');
+  // Semana «Equipo» por defecto (diseño elegido por Gabriel el 12/12, propuesta 9). El mes se
+  // conserva porque es donde están las échéances fiscales y la «Ruta del día».
+  const [vista, setVista] = useState<'mes' | 'semana'>('semana');
+  const [lunes, setLunes] = useState(() => lunesDe(hoyLocalIso()));
   const { echeances } = useEcheances();
 
   // Mismas échéances fiscales que combina InicioPage.tsx en su minicalendario — antes esta página
@@ -61,10 +63,7 @@ export default function CalendarioPage() {
     },
   });
 
-  const hoyISO = useMemo(() => {
-    const d = new Date();
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-  }, []);
+  const hoyISO = useMemo(() => hoyLocalIso(), []);
 
   // "Ruta del día": con 2+ visitas activas el mismo día, se reordenan por proximidad geográfica
   // desde el taller (heurística del vecino más cercano) en vez de por hora, y se ofrece un enlace
@@ -111,14 +110,13 @@ export default function CalendarioPage() {
 
   return (
     <div>
+      <VisitasCabecera
+        visitas={visitas ?? []}
+        lunes={vista === 'semana' ? lunes : undefined}
+        onNuevaVisita={() => abrirNuevaVisita()}
+      />
+
       <div className="flex items-center gap-2 mb-4">
-        <Button
-          size="sm"
-          variant={vista === 'mes' ? 'primary' : 'secondary'}
-          onClick={() => setVista('mes')}
-        >
-          Mes
-        </Button>
         <Button
           size="sm"
           variant={vista === 'semana' ? 'primary' : 'secondary'}
@@ -126,10 +124,23 @@ export default function CalendarioPage() {
         >
           Semana
         </Button>
+        <Button
+          size="sm"
+          variant={vista === 'mes' ? 'primary' : 'secondary'}
+          onClick={() => setVista('mes')}
+        >
+          Mes
+        </Button>
       </div>
 
       {vista === 'semana' ? (
-        <VistaSemanal visitas={visitas ?? []} onVer={(v) => navigate(`/visitas/${v.id}`)} />
+        <SemanaEquipo
+          visitas={visitas ?? []}
+          lunes={lunes}
+          onCambiarSemana={setLunes}
+          onVer={(v) => navigate(`/visitas/${v.id}`)}
+          onNuevaVisita={(fecha) => abrirNuevaVisita({ fecha })}
+        />
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-[360px_1fr] gap-4 items-start">
           <CalendarioMini
@@ -202,7 +213,7 @@ export default function CalendarioPage() {
                         {v.fecha_visita && fechaVisitaCorta(v.fecha_visita)} ·{' '}
                         {v.hora_visita?.slice(0, 5)}
                       </p>
-                      <Badge variant={estadoToVariant(v.estado)}>{v.estado}</Badge>
+                      <Badge variant={estadoToVariant(estadoVisible(v.estado))}>{estadoVisible(v.estado)}</Badge>
                     </div>
 
                     <p className="text-sm text-gray-700">

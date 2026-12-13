@@ -1422,3 +1422,27 @@ unirse a `main`. Las migraciones de Finanzas/Contabilidad y 5 Edge Functions ya 
   …120400 y …120402) y desplegadas `avisos-fiscales` (nueva, cron 06:15 UTC) y `documenso-crear-envelope`.
 - Regla: antes de dar por publicado un cambio, comprobar que no queda trabajo en ramas o worktrees sin unir
   (`git log main..<rama>`).
+
+## 2026-12-13 — Visitas y Calendario con el diseño elegido el 12/12 (propuestas 3 y 9)
+
+Artefacto «CRM · Visitas · 8 propuestas»: Visitas = propuesta 3, Calendario = propuesta 9 (semana de la 2 dentro
+de la estructura de la 3).
+- Cabecera común (`VisitasCabecera.tsx`): selector Tabla / Calendario (enlaces a `/visitas` y `/calendario`),
+  Nueva visita y KPI Hoy · Semana (con cuántas en francés y en español) · Pendientes (con confirmación enviada) ·
+  Confirmación programada. Sustituye a los KPI anteriores (Total, Confirmadas, Francia, España).
+- Visitas: filas en tarjeta (`VisitaFilaTarjeta.tsx`) con día grande, etiqueta FR/ES, lugar, estado + dato de
+  confirmación, cuenta atrás y evento de Calendar; secciones Próximas / Anteriores (por tandas de 15). Se
+  conservan selección múltiple, acciones rápidas de estado, Modificar / Reprogramar / Eliminar (papelera) y
+  los filtros de empleado y fechas; se añade filtro de idioma. La fila abre la ficha a página completa
+  (`/visitas/:id`), ya no el modal de resumen (el modal sigue en Inicio).
+- Calendario: vista Semana por defecto (`SemanaEquipo.tsx`, sustituye a `VistaSemanal.tsx`): lunes a sábado,
+  mañana (< 15:00) y tarde, un solo carril «Equipo», bloques con FR/ES + hora y apellido · zona, detalle al pasar
+  el ratón (`VisitaTooltip.tsx`), filtros por estado e idioma. Arrastrar una pendiente la reprograma: misma
+  franja conserva la hora, la otra franja pasa a 12:00 / 18:00. Las del domingo no tienen columna: se avisa
+  abajo. La vista Mes se conserva (échéances fiscales y Ruta del día).
+- Estados: solo Pendiente, Realizada y Cancelada en pantalla (`estadoVisible()` en `semanaVisitas.ts`); un
+  estado vacío o desconocido se ve como Pendiente (en BD hoy solo hay 4 null, todos en la papelera). No cambia
+  nada guardado ni `cambiarEstadoVisita()`. La confirmación al cliente es un dato (`confirmacionCliente()`):
+  programada si hay `aviso_cliente_programado_en` y sigue pendiente; enviada si hay `aviso_enviado_en` y
+  `aviso_cliente_email`.
+- Sin las animaciones de entrada del artefacto (regla de no animaciones decorativas).
