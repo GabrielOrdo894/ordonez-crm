@@ -44,6 +44,7 @@ import { agruparObrasCliente, resumenObra } from './obrasCliente';
 import { formatearTelefonoVisual, normalizarTelefono, tieneCodigoPais } from './types';
 import type { Cliente, GaleriaFicha, NotaCliente, PagoFicha, PresupuestoFicha } from './types';
 import type { Proyecto } from '../planning/PlanningObraPage';
+import '../../styles/animaciones-contabilidad-ajustes-clientes.css';
 
 // Vistas de la ficha (columna izquierda, debajo de las obras). Las antiguas pestañas se reparten así:
 // Resumen, Finanzas y Notas → «Obras y documentos» (filtradas por obra); Datos y Pipeline → «Datos y
@@ -82,6 +83,8 @@ export function ClienteDetalleContenido({ cliente, tabInicial, onPurgado, compac
   const [notaTexto, setNotaTexto] = useState('');
   const [notaFechaSeguimiento, setNotaFechaSeguimiento] = useState('');
   const [recordandoPago, setRecordandoPago] = useState<Factura | null>(null);
+  // Contenido saliendo hacia la derecha mientras se cambia de obra (propuesta 8): solo animación.
+  const [cambiandoObra, setCambiandoObra] = useState(false);
 
   useEffect(() => {
     setVista(tabInicial ?? 'obra');
@@ -459,8 +462,17 @@ export function ClienteDetalleContenido({ cliente, tabInicial, onPurgado, compac
   const telefonoVisual = formatearTelefonoVisual(cliente.telefono);
   const numDocumentos = presupuestosCliente.length + facturasCliente.length;
   const elegirObra = (clave: string) => {
-    setObraElegida(clave);
-    setVista('obra');
+    const aplicar = () => {
+      setObraElegida(clave);
+      setVista('obra');
+      setCambiandoObra(false);
+    };
+    if (clave === obraElegida || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+      aplicar();
+      return;
+    }
+    setCambiandoObra(true);
+    window.setTimeout(aplicar, 200);
   };
 
   const columnaCliente = (
@@ -607,7 +619,9 @@ export function ClienteDetalleContenido({ cliente, tabInicial, onPurgado, compac
   return (
     <div className={compacto ? '' : 'grid grid-cols-1 lg:grid-cols-[290px_minmax(0,1fr)] min-h-[calc(100vh-10rem)]'}>
       {columnaCliente}
-      <div className={compacto ? 'min-w-0' : 'min-w-0 p-5 lg:p-6'}>
+      <div
+        className={`anim-cambio-obra ${cambiandoObra ? 'anim-cambio-obra-fuera' : ''} ${compacto ? 'min-w-0' : 'min-w-0 p-5 lg:p-6'}`}
+      >
         {camposFaltantes.length > 0 && (
           <div className="bg-amber-50 border border-amber-200 text-amber-800 text-xs rounded-sm px-3 py-2 mb-4 flex items-center gap-2 flex-wrap">
             <AlertTriangle size={14} className="shrink-0" />
@@ -732,7 +746,7 @@ function BotonObra({
     <button
       onClick={onClick}
       aria-pressed={activa}
-      className={`text-left rounded-sm border px-3 py-2.5 ${compacto ? '' : 'w-full'} ${
+      className={`text-left rounded-sm border px-3 py-2.5 anim-boton-obra ${compacto ? '' : 'w-full'} ${
         activa ? 'bg-brand-light border-brand-hover' : 'border-transparent hover:bg-gray-50'
       }`}
     >

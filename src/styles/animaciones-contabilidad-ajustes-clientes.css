@@ -1,0 +1,192 @@
+/*
+ * Animaciones de los rediseños elegidos el 12/12 en los artefactos de claude.ai:
+ *  - Contabilidad (propuesta 9: pestañas de la 1, diseño de la 5, banco de la 3).
+ *  - Ajustes (propuesta 9).
+ *  - Ficha de cliente (propuesta 8, «Por obra»).
+ * Duraciones y curvas copiadas de las maquetas: t1 160 ms, t2 320 ms, t3 600 ms,
+ * ease cubic-bezier(.2,.7,.2,1) y muelle cubic-bezier(.34,1.4,.64,1).
+ * Con «reducir movimiento» del sistema se quitan todas (bloque final).
+ */
+
+@keyframes anim-sube {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes anim-crece-y {
+  from {
+    transform: scaleY(0);
+  }
+  to {
+    transform: scaleY(1);
+  }
+}
+
+@keyframes anim-crece-x {
+  from {
+    transform: scaleX(0);
+  }
+}
+
+@keyframes anim-latido {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+@keyframes anim-desliza {
+  from {
+    opacity: 0;
+    transform: translateX(18px);
+  }
+}
+
+@keyframes anim-foco {
+  from {
+    transform: scale(0.98);
+  }
+}
+
+/* ── Contabilidad ─────────────────────────────────────────────── */
+
+/* Pestañas del archivador: la activa sube con un pequeño rebote. */
+.anim-pestana {
+  transition:
+    transform 320ms cubic-bezier(0.34, 1.4, 0.64, 1),
+    background-color 160ms,
+    color 160ms;
+}
+
+/* Contenido de una pestaña o de un desplegable al aparecer. */
+.anim-panel {
+  animation: anim-sube 320ms cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+/* Barras de la cascada de Resultado: crecen desde la base, una tras otra (animationDelay de 70 ms por barra). */
+.anim-barra-y {
+  transform-origin: bottom;
+  animation: anim-crece-y 600ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+.anim-barra-y.anim-desde-arriba {
+  transform-origin: top;
+}
+
+/* Mesa de conciliación: al conciliar, las dos tarjetas se juntan en el centro y se van. */
+.anim-pareja {
+  transition:
+    transform 320ms cubic-bezier(0.2, 0.7, 0.2, 1),
+    opacity 320ms cubic-bezier(0.2, 0.7, 0.2, 1),
+    border-color 160ms,
+    box-shadow 160ms;
+}
+.anim-pareja-izq {
+  transform: translateX(40px);
+  opacity: 0 !important;
+}
+.anim-pareja-der {
+  transform: translateX(-40px);
+  opacity: 0 !important;
+}
+
+/* ── Ajustes ──────────────────────────────────────────────────── */
+
+/* Punto de estado de una conexión que funciona. */
+.anim-latido {
+  animation: anim-latido 2.4s ease-in-out infinite;
+}
+
+/* Barra de consumo (gasto de IA): se rellena de izquierda a derecha. */
+.anim-barra-x {
+  transform-origin: left;
+  animation: anim-crece-x 600ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+
+/* Tarjetas del Centro de control al entrar. */
+.anim-aparece {
+  animation: anim-sube 320ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+
+/* Sección de ajustes al cambiar de sección. */
+.anim-entra {
+  animation: anim-desliza 320ms cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+/* Ajuste resaltado al llegar desde el buscador o el Centro de control. */
+.anim-foco {
+  animation: anim-foco 600ms cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+/* Datos de un bloque de la empresa al pasar a edición. */
+.anim-editando > * {
+  animation: anim-sube 160ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+
+/* Tarjetas que se levantan un poco al pasar el ratón (plantillas). */
+.anim-elevar {
+  transition:
+    border-color 160ms,
+    transform 320ms cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+.anim-elevar:hover {
+  transform: translateY(-2px);
+}
+
+/* ── Ficha de cliente ─────────────────────────────────────────── */
+
+/* Contenido de la ficha al cambiar de obra: sale hacia la derecha y vuelve. */
+.anim-cambio-obra {
+  transition:
+    opacity 320ms cubic-bezier(0.2, 0.7, 0.2, 1),
+    transform 320ms cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+.anim-cambio-obra-fuera {
+  opacity: 0;
+  transform: translateX(14px);
+}
+
+/* Botones de la lista de obras. */
+.anim-boton-obra {
+  transition:
+    background-color 160ms,
+    border-color 160ms;
+}
+
+/* Tarjetas de documento (presupuestos, facturas) de la obra. */
+.anim-tarjeta-doc {
+  transition:
+    border-color 160ms,
+    transform 160ms;
+}
+.anim-tarjeta-doc:hover {
+  transform: translateY(-1px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .anim-pestana,
+  .anim-panel,
+  .anim-barra-y,
+  .anim-pareja,
+  .anim-latido,
+  .anim-barra-x,
+  .anim-aparece,
+  .anim-entra,
+  .anim-foco,
+  .anim-editando > *,
+  .anim-elevar,
+  .anim-cambio-obra,
+  .anim-boton-obra,
+  .anim-tarjeta-doc {
+    animation: none !important;
+    transition: none !important;
+  }
+  .anim-elevar:hover,
+  .anim-tarjeta-doc:hover {
+    transform: none;
+  }
+}

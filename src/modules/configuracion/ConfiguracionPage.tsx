@@ -51,6 +51,7 @@ import { DatosEmpresaFicha } from './DatosEmpresaFicha';
 import { CentroControl } from './CentroControl';
 import { RegistroCambiosSection } from './RegistroCambiosSection';
 import { IntegracionesHub } from './IntegracionesHub';
+import '../../styles/animaciones-contabilidad-ajustes-clientes.css';
 import { BuscadorAjustes } from './BuscadorAjustes';
 import { useBancoConectado, useEstadoIntegraciones, useGoogleConfig, useRecuentoPapelera } from './useEstadoAjustes';
 
@@ -94,7 +95,7 @@ type DatosConfig = {
 };
 
 const INDICE_BUSQUEDA = crearIndiceBusqueda(BUSQUEDA_DATOS_EMPRESA);
-const CLASES_RESALTE = ['ring-2', 'ring-brand', 'ring-offset-4', 'ring-offset-app', 'rounded-sm', 'transition-shadow'];
+const CLASES_RESALTE = ['ring-2', 'ring-brand', 'ring-offset-4', 'ring-offset-app', 'rounded-sm', 'transition-shadow', 'anim-foco'];
 
 export default function ConfiguracionPage() {
   const toast = useToast();
@@ -592,6 +593,16 @@ export default function ConfiguracionPage() {
     }, 80);
     return () => window.clearTimeout(t);
   }, [resalte]);
+
+  // Al cambiar de sección, la nueva entra deslizándose (propuesta 9). Se reinicia la animación por clase
+  // para no remontar las secciones, que guardan formularios a medio editar.
+  useEffect(() => {
+    const el = document.getElementById(bloqueActivo);
+    if (!el) return;
+    el.classList.remove('anim-entra');
+    void el.offsetWidth;
+    el.classList.add('anim-entra');
+  }, [bloqueActivo, isLoading]);
 
   const elegirBusqueda = (e: EntradaBusqueda) => irA(e.seccion, e.ajuste);
 

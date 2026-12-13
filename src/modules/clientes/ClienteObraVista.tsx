@@ -12,6 +12,7 @@ import { direccionEnDosLineas, urlGoogleMaps } from '../../lib/direcciones';
 import { fechaVisitaCorta, hoyLocalIso } from '../../lib/fechas';
 import type { ResumenObra } from './obrasCliente';
 import type { Cliente, GaleriaFicha, NotaCliente, PagoFicha, PresupuestoFicha } from './types';
+import '../../styles/animaciones-contabilidad-ajustes-clientes.css';
 
 const VARIANTE_ESTADO_PRESUPUESTO: Record<string, 'pendiente' | 'confirmada' | 'realizada' | 'cancelada' | 'default'> = {
   Borrador: 'default',
@@ -436,7 +437,7 @@ function Tarjeta({
       onKeyDown={(e) => {
         if (e.key === 'Enter') onClick();
       }}
-      className={`bg-surface border border-gray-200 rounded-sm p-3 cursor-pointer hover:border-brand ${discontinua ? 'border-dashed' : ''}`}
+      className={`bg-surface border border-gray-200 rounded-sm p-3 cursor-pointer hover:border-brand anim-tarjeta-doc ${discontinua ? 'border-dashed' : ''}`}
     >
       {children}
     </div>

@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 import { hoyLocalIso, sumarDiasIso } from '../../lib/fechas';
+import '../../styles/animaciones-contabilidad-ajustes-clientes.css';
 
 type Pestana = {
   to: string;
@@ -140,7 +141,7 @@ export default function ContabilidadLayout() {
               <NavLink
                 to={p.to}
                 className={({ isActive }) =>
-                  `relative shrink-0 flex items-center gap-1.5 border border-b-0 border-gray-200 rounded-t-sm px-3.5 pt-2 pb-2.5 text-[12.5px] whitespace-nowrap transition-colors ${
+                  `relative shrink-0 flex items-center gap-1.5 border border-b-0 border-gray-200 rounded-t-sm px-3.5 pt-2 pb-2.5 text-[12.5px] whitespace-nowrap anim-pestana ${
                     isActive
                       ? 'bg-surface text-gray-900 font-medium translate-y-px z-[2] shadow-[inset_0_3px_0_rgb(var(--color-brand))] [&_svg]:text-brand'
                       : 'bg-gray-100 text-gray-600 hover:text-gray-900 translate-y-[3px]'
@@ -162,7 +163,7 @@ export default function ContabilidadLayout() {
       </nav>
 
       <div className="relative bg-surface border border-gray-200 rounded-b rounded-tr p-4 sm:px-8 sm:pt-7 sm:pb-8">
-        <div key={pathname} className="animate-[fade-in_150ms_ease-out]">
+        <div key={pathname} className="anim-panel">
           <Suspense fallback={<div className="h-64 bg-gray-50 rounded-sm animate-pulse" />}>
             <Outlet context={contextoApp} />
           </Suspense>

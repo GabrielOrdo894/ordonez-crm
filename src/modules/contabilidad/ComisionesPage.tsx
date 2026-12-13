@@ -12,6 +12,7 @@ import { useConfirmar } from '../../hooks/useConfirm';
 import { fechaVisitaCorta, hoyLocalIso } from '../../lib/fechas';
 import { formatearPrecio } from '../finanzas/lineas';
 import { CabeceraContable } from './CabeceraContable';
+import '../../styles/animaciones-contabilidad-ajustes-clientes.css';
 
 // Comisión del 10 % sobre cada cobro de cliente, IVA incluido: 5 % Gabriel + 5 % Santiago
 // (petición de Gabriel, 2026-11-12). Cuentan todos los cobros (acomptes y facturas, Francia y
@@ -253,8 +254,9 @@ export default function ComisionesPage() {
               </span>
               <ChevronRight size={14} className="text-gray-400 transition-transform group-open:rotate-90" />
             </summary>
-            <Table data={l.filas} columns={columnas} />
-            <div className="px-4 py-2.5 flex justify-end">
+            <div className="anim-panel">
+              <Table data={l.filas} columns={columnas} />
+              <div className="px-4 py-2.5 flex justify-end">
               <button
                 onClick={async () => {
                   if (!(await confirmar(`¿Deshacer la liquidación del ${fechaLarga(l.fecha)}? Sus ${l.filas.length} cobros vuelven a pendiente.`)))
@@ -266,6 +268,7 @@ export default function ComisionesPage() {
               >
                 Deshacer esta liquidación
               </button>
+              </div>
             </div>
           </details>
         ))}
