@@ -32,6 +32,7 @@ import { RegistrarPagoModal } from './RegistrarPagoModal';
 import { RecordatorioPagoModal } from './RecordatorioPagoModal';
 import { normalizarNombre } from '../../clientes/types';
 import { PrevisionCobros } from './PrevisionCobrosTab';
+import { FaltaFacturaFinal } from './FaltaFacturaFinal';
 import { saldosPendientes } from './previsionCobros';
 import { TRAMOS_DEUDA, cobradoEnPeriodo, diasRetraso, resumenTramos, tramoDeuda, type TramoDeuda } from './antiguedadDeuda';
 import { TablaFacturasDeuda, type GrupoFacturas, type RecordatorioLista } from './TablaFacturasDeuda';
@@ -639,6 +640,14 @@ export default function FacturasPage() {
           </section>
         );
       })()}
+
+      {vistaLista === 'abiertas' && (
+        <FaltaFacturaFinal
+          facturas={facturas ?? []}
+          pagos={pagos ?? []}
+          onAbrirPresupuesto={(id) => onAbrirOtro('presupuesto', id)}
+        />
+      )}
 
       <div className="flex items-end gap-2.5 mb-3 flex-wrap">
         <Segmentado
