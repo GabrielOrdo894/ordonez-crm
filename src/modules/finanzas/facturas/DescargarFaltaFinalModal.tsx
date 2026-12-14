@@ -158,7 +158,7 @@ export function DescargarFaltaFinalModal({ filas, onClose }: { filas: FilaDescar
               <li key={f.id}>
                 <label className="flex items-center gap-3 px-3 py-2 cursor-pointer hover:bg-brand-light">
                   <input type="checkbox" checked={elegidos.has(f.id)} onChange={() => alternar(f.id)} className="accent-[#1a5c38]" />
-                  <span className="font-medium text-gray-900 w-24 shrink-0">{f.numero}</span>
+                  <span className="font-medium text-gray-900 w-28 shrink-0 whitespace-nowrap">{f.numero}</span>
                   <span className="text-gray-600 flex-1 min-w-0 truncate">{f.cliente}</span>
                   <span className="text-xs text-gray-400 w-8 shrink-0">{f.idioma.toUpperCase()}</span>
                   <span className="tabular-nums font-semibold text-gray-900 shrink-0">{formatearPrecio(f.pendiente)}</span>
