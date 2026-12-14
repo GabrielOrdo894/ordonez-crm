@@ -1,7 +1,7 @@
 import { Moon, Sun } from 'lucide-react';
 import type { TemaFiscalidad } from '../useTemaFiscalidad';
 
-// Sol/luna de la cabecera de Fiscalidad: el modo claro/oscuro solo afecta a esta sección.
+// Sol/luna de la cabecera de Fiscalidad: cambia el modo claro/oscuro de todo el CRM.
 export function BotonTema({ tema, onAlternar }: { tema: TemaFiscalidad; onAlternar: () => void }) {
   const oscuro = tema === 'oscuro';
   return (
