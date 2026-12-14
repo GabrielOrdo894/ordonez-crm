@@ -24,6 +24,7 @@ type PresupuestoFila = PresupuestoLista & {
   numero: string | null;
   cliente_nombre: string | null;
   titulo: string | null;
+  titulo_traducido: string | null;
   cliente_dir: string | null;
   cliente_dir_extra: string | null;
   idioma: string | null;
@@ -32,7 +33,15 @@ type PresupuestoFila = PresupuestoLista & {
 const direccionDe = (p: PresupuestoFila) => [p.cliente_dir, p.cliente_dir_extra].filter(Boolean).join(', ');
 
 const SELECT =
-  'id, numero, cliente_nombre, titulo, idioma, cliente_dir, cliente_dir_extra, estado, tipo, pais, tipo_iva, lineas, fecha_validez, documenso_signing_url, presupuesto_origen_id';
+  'id, numero, cliente_nombre, titulo, titulo_traducido, idioma, cliente_dir, cliente_dir_extra, estado, tipo, pais, tipo_iva, lineas, fecha_validez, documenso_signing_url, presupuesto_origen_id';
+
+// Título de la obra en el idioma pedido (2026-12-14): el original si el presupuesto está en ese idioma; si no, su
+// `titulo_traducido` (si aún no lo tiene, el original). Sin el prefijo «Devis — / Presupuesto — ».
+function obraEn(p: Pick<PresupuestoFila, 'titulo' | 'titulo_traducido' | 'idioma'>, idioma: 'es' | 'fr'): string {
+  const propio = (p.idioma === 'Français' ? 'fr' : 'es') === idioma;
+  const t = (propio ? p.titulo : p.titulo_traducido || p.titulo) ?? '';
+  return t.replace(/^(Devis|Presupuesto)(\s+(Orientativo|indicatif))?\s*[—–-]\s*/i, '');
+}
 
 export function FaltaFacturaFinal({
   facturas,
@@ -92,7 +101,9 @@ export function FaltaFacturaFinal({
     numero: f.p.numero ?? '—',
     cliente: f.p.cliente_nombre ?? '—',
     direccion: direccionDe(f.p),
-    obra: f.p.titulo ?? '',
+    obra: obraEn(f.p, 'es'),
+    obraEs: obraEn(f.p, 'es'),
+    obraFr: obraEn(f.p, 'fr'),
     pais: paisCodigo(f.p),
     idioma: f.p.idioma === 'Français' ? 'fr' : 'es',
     total: f.total,
@@ -147,7 +158,7 @@ export function FaltaFacturaFinal({
                 <div>{f.p.cliente_nombre}</div>
                 {direccionDe(f.p) && <div className="text-[11px] text-gray-400">{direccionDe(f.p)}</div>}
               </td>
-              <td className="px-4 py-2 text-gray-600 whitespace-normal break-words max-w-[260px]">{f.p.titulo}</td>
+              <td className="px-4 py-2 text-gray-600 whitespace-normal break-words max-w-[260px]">{obraEn(f.p, 'es')}</td>
               <td className="px-4 py-2 text-right tabular-nums">{formatearPrecio(f.total)}</td>
               <td className="px-4 py-2 text-right tabular-nums text-gray-600">{formatearPrecio(f.cobrado)}</td>
               <td className="px-4 py-2 text-right tabular-nums font-semibold">{formatearPrecio(f.pendiente)}</td>

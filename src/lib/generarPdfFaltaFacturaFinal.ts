@@ -31,7 +31,6 @@ export const TEXTOS_FALTA_FINAL = {
     direccion: 'Dirección',
     obra: 'Obra',
     pais: 'País',
-    pct: '%',
     subtotal: 'Subtotal',
     totalGeneral: 'Total',
     paises: { FR: 'Francia', ES: 'España' },
@@ -50,7 +49,6 @@ export const TEXTOS_FALTA_FINAL = {
     direccion: 'Adresse',
     obra: 'Chantier',
     pais: 'Pays',
-    pct: '%',
     subtotal: 'Sous-total',
     totalGeneral: 'Total',
     paises: { FR: 'France', ES: 'Espagne' },
@@ -59,10 +57,8 @@ export const TEXTOS_FALTA_FINAL = {
   },
 } as const;
 
-const pct = (f: { total: number; cobrado: number }) => (f.total > 0 ? `${Math.round((f.cobrado / f.total) * 100)} %` : '—');
-
 /** Listado interno de presupuestos aceptados con anticipo cobrado y sin factura final (Facturas → Por cobrar,
- * petición de Gabriel 2026-12-14): resumen arriba, una tabla por país con subtotal y total general. */
+ * petición de Gabriel 2026-12-14): una tabla por país con subtotal y total general. */
 export async function generarPdfFaltaFacturaFinal(filas: FilaFaltaFinal[], idioma: IdiomaListado = 'es'): Promise<Blob> {
   const t = TEXTOS_FALTA_FINAL[idioma];
   const config = await cargarConfigCompleta();
@@ -102,33 +98,10 @@ export async function generarPdfFaltaFacturaFinal(filas: FilaFaltaFinal[], idiom
   doc.setLineWidth(0.6);
   doc.line(margen, 34, 210 - margen, 34);
 
-  // Resumen: cuatro cifras
   const suma = (k: 'total' | 'cobrado' | 'pendiente', fs = filas) => fs.reduce((s, f) => s + f[k], 0);
-  const tarjetas = [
-    { etiqueta: t.presupuestos, valor: String(filas.length), destacado: false },
-    { etiqueta: t.total, valor: formatearPrecio(suma('total')), destacado: false },
-    { etiqueta: t.cobrado, valor: formatearPrecio(suma('cobrado')), destacado: false },
-    { etiqueta: t.pendiente, valor: formatearPrecio(suma('pendiente')), destacado: true },
-  ];
-  const hueco = 3;
-  const anchoTarjeta = (ancho - hueco * 3) / 4;
-  tarjetas.forEach((c, i) => {
-    const x = margen + i * (anchoTarjeta + hueco);
-    doc.setFillColor(...(c.destacado ? colorRgb : suave));
-    doc.roundedRect(x, 39, anchoTarjeta, 17, 1.5, 1.5, 'F');
-    doc.setFont(FUENTE_PDF, 'normal');
-    doc.setFontSize(7);
-    if (c.destacado) doc.setTextColor(255, 255, 255);
-    else doc.setTextColor(...GRIS_TEXTO);
-    doc.text(c.etiqueta.toUpperCase(), x + 3.5, 44.5);
-    doc.setFont(FUENTE_PDF, 'bold');
-    doc.setFontSize(12);
-    if (!c.destacado) doc.setTextColor(30, 30, 30);
-    doc.text(c.valor, x + 3.5, 52);
-  });
 
   // Una tabla por país
-  let y = 64;
+  let y = 43;
   const grupos = (['FR', 'ES'] as const).map((p) => ({ pais: p, filas: filas.filter((f) => f.pais === p) })).filter((g) => g.filas.length);
   for (const g of grupos) {
     if (y > 260) {
@@ -143,17 +116,16 @@ export async function generarPdfFaltaFacturaFinal(filas: FilaFaltaFinal[], idiom
       startY: y + 2.5,
       margin: { left: margen, right: margen, bottom: 20 },
       theme: 'plain',
-      head: [[t.presupuesto, t.cliente, t.obra, t.total, t.cobrado, t.pct, t.pendiente]],
+      head: [[t.presupuesto, t.cliente, t.obra, t.total, t.cobrado, t.pendiente]],
       body: g.filas.map((f) => [
         f.numero,
         f.direccion ? `${f.cliente}\n${f.direccion}` : f.cliente,
         f.obra,
         formatearPrecio(f.total),
         formatearPrecio(f.cobrado),
-        pct(f),
         formatearPrecio(f.pendiente),
       ]),
-      foot: [[t.subtotal, '', '', formatearPrecio(suma('total', g.filas)), formatearPrecio(suma('cobrado', g.filas)), pct({ total: suma('total', g.filas), cobrado: suma('cobrado', g.filas) }), formatearPrecio(suma('pendiente', g.filas))]],
+      foot: [[t.subtotal, '', '', formatearPrecio(suma('total', g.filas)), formatearPrecio(suma('cobrado', g.filas)), formatearPrecio(suma('pendiente', g.filas))]],
       showFoot: 'lastPage',
       styles: { font: FUENTE_PDF, fontSize: 7.8, textColor: [55, 55, 55], cellPadding: { top: 1.8, bottom: 1.8, left: 2, right: 2 }, valign: 'middle' },
       headStyles: { fillColor: colorRgb, textColor: 255, fontStyle: 'bold', fontSize: 7.2 },
@@ -163,8 +135,7 @@ export async function generarPdfFaltaFacturaFinal(filas: FilaFaltaFinal[], idiom
         1: { cellWidth: 40 },
         3: { halign: 'right', cellWidth: 21 },
         4: { halign: 'right', cellWidth: 20 },
-        5: { halign: 'right', cellWidth: 12 },
-        6: { halign: 'right', cellWidth: 22, fontStyle: 'bold', textColor: [30, 30, 30] },
+        5: { halign: 'right', cellWidth: 23, fontStyle: 'bold', textColor: [30, 30, 30] },
       },
       didParseCell: (d) => {
         if (d.section !== 'body' && d.column.index >= 3) d.cell.styles.halign = 'right';

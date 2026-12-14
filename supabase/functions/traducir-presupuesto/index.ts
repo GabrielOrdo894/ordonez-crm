@@ -68,6 +68,7 @@ Deno.serve(async (req: Request) => {
     const planPago = (p.plan_pago ?? []) as { concepto: string }[];
 
     const payload = {
+      titulo: p.titulo ?? null,
       lineas: lineas.map((l) => ({ designacion: l.designacion, descripcion: l.descripcion })),
       nota: p.nota ?? null,
       plan_pago_conceptos: planPago.map((pl) => pl.concepto),
@@ -124,10 +125,11 @@ Responde SIEMPRE llamando a la herramienta entregar_traduccion.`;
                     additionalProperties: false,
                   },
                 },
+                titulo: { type: ['string', 'null'] },
                 nota: { type: ['string', 'null'] },
                 plan_pago_conceptos: { type: 'array', items: { type: 'string' } },
               },
-              required: ['lineas', 'nota', 'plan_pago_conceptos'],
+              required: ['titulo', 'lineas', 'nota', 'plan_pago_conceptos'],
               additionalProperties: false,
             },
           },
@@ -145,6 +147,7 @@ Responde SIEMPRE llamando a la herramienta entregar_traduccion.`;
     if (!toolUse) return jsonResponse({ error: 'La IA no devolvió una traducción estructurada' }, 502);
 
     const resultado = toolUse.input as {
+      titulo: string | null;
       lineas: { designacion: string; descripcion: string | null }[];
       nota: string | null;
       plan_pago_conceptos: string[];
@@ -186,7 +189,7 @@ Responde SIEMPRE llamando a la herramienta entregar_traduccion.`;
       },
     };
 
-    const { error: errorUpdate } = await supabase.from('presupuestos').update({ traduccion }).eq('id', id);
+    const { error: errorUpdate } = await supabase.from('presupuestos').update({ traduccion, titulo_traducido: resultado.titulo ?? null }).eq('id', id);
     if (errorUpdate) return jsonResponse({ error: errorUpdate.message }, 500);
 
     const inputTokens: number = anthropicData.usage?.input_tokens ?? 0;

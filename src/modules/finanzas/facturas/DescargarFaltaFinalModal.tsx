@@ -11,7 +11,7 @@ import {
 } from '../../../lib/generarPdfFaltaFacturaFinal';
 import { formatearPrecio } from '../lineas';
 
-export type FilaDescarga = FilaFaltaFinal & { id: string; idioma: IdiomaListado };
+export type FilaDescarga = FilaFaltaFinal & { id: string; idioma: IdiomaListado; obraEs: string; obraFr: string };
 
 type Idioma = IdiomaListado | 'segun';
 type Formato = 'pdf' | 'csv';
@@ -39,6 +39,8 @@ export function DescargarFaltaFinalModal({ filas, onClose }: { filas: FilaDescar
     idioma === 'segun'
       ? (['es', 'fr'] as const).map((i) => ({ idioma: i, filas: seleccion.filter((f) => f.idioma === i) })).filter((l) => l.filas.length)
       : [{ idioma, filas: seleccion }];
+  // Todo el listado en el idioma elegido, también el título de la obra.
+  const enIdioma = (fs: FilaDescarga[], i: IdiomaListado) => fs.map((f) => ({ ...f, obra: i === 'fr' ? f.obraFr : f.obraEs }));
 
   const guardar = (blob: Blob, nombre: string) => {
     const url = URL.createObjectURL(blob);
@@ -56,7 +58,7 @@ export function DescargarFaltaFinalModal({ filas, onClose }: { filas: FilaDescar
         const sufijo = lotes.length > 1 ? `-${l.idioma}` : '';
         const base = `${l.idioma === 'fr' ? 'devis-facture-finale' : 'falta-factura-final'}-${hoyLocalIso()}${sufijo}`;
         if (formato === 'pdf') {
-          guardar(await generarPdfFaltaFacturaFinal(l.filas, l.idioma), `${base}.pdf`);
+          guardar(await generarPdfFaltaFacturaFinal(enIdioma(l.filas, l.idioma), l.idioma), `${base}.pdf`);
         } else {
           const t = TEXTOS_FALTA_FINAL[l.idioma];
           exportarCSV(
@@ -71,7 +73,7 @@ export function DescargarFaltaFinalModal({ filas, onClose }: { filas: FilaDescar
               { key: 'cobrado', label: t.cobrado },
               { key: 'pendiente', label: t.pendiente },
             ],
-            l.filas.map((f) => ({
+            enIdioma(l.filas, l.idioma).map((f) => ({
               numero: f.numero,
               cliente: f.cliente,
               direccion: f.direccion,
