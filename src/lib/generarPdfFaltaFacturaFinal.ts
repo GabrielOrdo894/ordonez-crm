@@ -1,0 +1,87 @@
+import jsPDF from 'jspdf';
+import autoTable from 'jspdf-autotable';
+import { cargarConfigCompleta, urlABase64, dimensionesImagen, ajustarCaja, GRIS_BORDE, GRIS_TEXTO, hexARgb, totalPaginasPdf, piePaginaNumerado } from './pdfEmpresa';
+import { configPlantillaDesde } from '../modules/finanzas/DocumentoPreview';
+import { registrarFuentePoppins, FUENTE_PDF } from './fuentePdf';
+import { formatearPrecio } from '../modules/finanzas/lineas';
+
+export type FilaFaltaFinal = { numero: string; cliente: string; pais: 'FR' | 'ES'; total: number; cobrado: number; pendiente: number };
+
+/** Listado interno de presupuestos aceptados con anticipo cobrado y sin factura final (Facturas → Por cobrar,
+ * petición de Gabriel 2026-12-14). Mismo encabezado que el listado de proveedores. */
+export async function generarPdfFaltaFacturaFinal(filas: FilaFaltaFinal[]): Promise<Blob> {
+  const config = await cargarConfigCompleta();
+  const datos = (config?.datos ?? {}) as { logo_oficial_url?: string; logo_url?: string };
+  const logoUrl = datos.logo_oficial_url || datos.logo_url;
+  const logo = logoUrl ? await urlABase64(logoUrl) : null;
+
+  const doc = new jsPDF({ unit: 'mm', format: 'a4' });
+  await registrarFuentePoppins(doc);
+  const margen = 15;
+  const configPlantilla = configPlantillaDesde((config?.datos as { plantilla_documento?: unknown })?.plantilla_documento);
+  const colorRgb = hexARgb(configPlantilla.colorPrimario);
+
+  let xTexto = margen;
+  if (logo) {
+    const dim = await dimensionesImagen(logo.dataUrl);
+    const caja = ajustarCaja(dim.w, dim.h, 16, 16);
+    doc.addImage(logo.dataUrl, logo.formato, margen, 8, caja.w, caja.h);
+    xTexto = margen + caja.w + 5;
+  }
+  doc.setTextColor(30, 30, 30);
+  doc.setFont(FUENTE_PDF, 'bold');
+  doc.setFontSize(10);
+  doc.text('Reformas Ordoñez', xTexto, 13);
+  doc.setTextColor(...colorRgb);
+  doc.setFontSize(15);
+  doc.text('PRESUPUESTOS CON FACTURA FINAL PENDIENTE', xTexto, 21);
+
+  doc.setDrawColor(...GRIS_BORDE);
+  doc.setLineWidth(0.3);
+  doc.line(margen, 26, 210 - margen, 26);
+
+  doc.setFont(FUENTE_PDF, 'normal');
+  doc.setFontSize(8.5);
+  doc.setTextColor(...GRIS_TEXTO);
+  const fecha = new Date().toLocaleDateString('es', { day: '2-digit', month: 'short', year: 'numeric' });
+  doc.text(`Generado el ${fecha} · aceptados con algún cobro y sin factura final emitida`, margen, 31);
+
+  const suma = (k: 'total' | 'cobrado' | 'pendiente') => filas.reduce((s, f) => s + f[k], 0);
+  autoTable(doc, {
+    startY: 36,
+    margin: { left: margen, right: margen, bottom: 20 },
+    head: [['Presupuesto', 'Cliente', 'País', 'Total con IVA', 'Cobrado', 'Pendiente']],
+    body: filas.map((f) => [f.numero, f.cliente, f.pais, formatearPrecio(f.total), formatearPrecio(f.cobrado), formatearPrecio(f.pendiente)]),
+    foot: [[
+      'Total',
+      `${filas.length} presupuesto${filas.length === 1 ? '' : 's'}`,
+      '',
+      formatearPrecio(suma('total')),
+      formatearPrecio(suma('cobrado')),
+      formatearPrecio(suma('pendiente')),
+    ]],
+    showFoot: 'lastPage',
+    styles: { font: FUENTE_PDF, fontSize: 8.5, lineColor: GRIS_BORDE, lineWidth: 0.1, valign: 'middle' },
+    headStyles: { fillColor: colorRgb, textColor: 255, fontStyle: 'bold' },
+    footStyles: { fillColor: [234, 242, 237], textColor: [30, 30, 30], fontStyle: 'bold' },
+    alternateRowStyles: { fillColor: [245, 245, 244] },
+    columnStyles: {
+      0: { fontStyle: 'bold', cellWidth: 28 },
+      2: { halign: 'center', cellWidth: 13 },
+      3: { halign: 'right', cellWidth: 28 },
+      4: { halign: 'right', cellWidth: 27 },
+      5: { halign: 'right', cellWidth: 27, fontStyle: 'bold' },
+    },
+    didParseCell: (d) => {
+      if (d.section !== 'body' && d.column.index >= 3) d.cell.styles.halign = 'right';
+      if (d.section !== 'body' && d.column.index === 2) d.cell.styles.halign = 'center';
+    },
+  });
+
+  const totalPaginas = totalPaginasPdf(doc);
+  for (let i = 1; i <= totalPaginas; i++) {
+    doc.setPage(i);
+    piePaginaNumerado(doc, margen, 'Reformas Ordoñez', i, totalPaginas, 'Página');
+  }
+  return doc.output('blob');
+}

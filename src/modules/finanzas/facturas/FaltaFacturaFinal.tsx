@@ -1,6 +1,8 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Download } from 'lucide-react';
+import { FileSpreadsheet, FileText } from 'lucide-react';
+import { generarPdfFaltaFacturaFinal } from '../../../lib/generarPdfFaltaFacturaFinal';
+import { useToast } from '../../../hooks/useToast';
 import { supabase } from '../../../lib/supabase';
 import { exportarCSV } from '../../../lib/exportarCSV';
 import { hoyLocalIso } from '../../../lib/fechas';
@@ -48,6 +50,9 @@ export function FaltaFacturaFinal({
     },
   });
 
+  const toast = useToast();
+  const [generando, setGenerando] = useState(false);
+
   const filas = useMemo(() => {
     const dePresupuesto = facturas.filter((f) => f.presupuesto_id);
     const facturaA = new Map(dePresupuesto.map((f) => [f.id, f]));
@@ -76,7 +81,33 @@ export function FaltaFacturaFinal({
 
   if (filas.length === 0) return null;
 
-  const descargar = () =>
+  const descargarPdf = async () => {
+    setGenerando(true);
+    try {
+      const blob = await generarPdfFaltaFacturaFinal(
+        filas.map((f) => ({
+          numero: f.p.numero ?? '—',
+          cliente: f.p.cliente_nombre ?? '—',
+          pais: paisCodigo(f.p),
+          total: f.total,
+          cobrado: f.cobrado,
+          pendiente: f.pendiente,
+        })),
+      );
+      const url = URL.createObjectURL(blob);
+      const enlace = document.createElement('a');
+      enlace.href = url;
+      enlace.download = `falta-factura-final-${hoyLocalIso()}.pdf`;
+      enlace.click();
+      URL.revokeObjectURL(url);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'No se pudo generar el PDF');
+    } finally {
+      setGenerando(false);
+    }
+  };
+
+  const descargarCsv = () =>
     exportarCSV(
       `falta-factura-final-${hoyLocalIso()}.csv`,
       [
@@ -107,14 +138,25 @@ export function FaltaFacturaFinal({
           {filas.length} presupuesto{filas.length === 1 ? '' : 's'} con anticipo cobrado ·{' '}
           <b className="text-gray-900 font-semibold">{formatearPrecio(sumaPendiente)}</b> pendiente de cobro
         </span>
-        <button
-          type="button"
-          onClick={descargar}
-          className="ml-auto flex items-center gap-1.5 bg-white border border-gray-200 text-gray-700 px-3 py-1.5 rounded-sm text-sm hover:border-brand"
-        >
-          <Download size={14} />
-          Descargar listado
-        </button>
+        <div className="ml-auto flex items-center gap-2">
+          <button
+            type="button"
+            onClick={descargarPdf}
+            disabled={generando}
+            className="flex items-center gap-1.5 bg-brand text-white px-3 py-1.5 rounded-sm text-sm disabled:opacity-60"
+          >
+            <FileText size={14} />
+            {generando ? 'Generando…' : 'Descargar PDF'}
+          </button>
+          <button
+            type="button"
+            onClick={descargarCsv}
+            className="flex items-center gap-1.5 bg-white border border-gray-200 text-gray-700 px-3 py-1.5 rounded-sm text-sm hover:border-brand"
+          >
+            <FileSpreadsheet size={14} />
+            Excel (CSV)
+          </button>
+        </div>
       </div>
       <table className="w-full text-sm">
         <thead>
