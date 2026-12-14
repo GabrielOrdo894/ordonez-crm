@@ -93,15 +93,59 @@ async function obtenerAccessToken(): Promise<string> {
   return data.access_token;
 }
 
+// Cuota de Gmail: 6 000 unidades por minuto y usuario (list y messages.get = 5, threads.get = 10).
+// 2026-12-14: una pasada completa (35 presupuestos + 100 hilos enviados + adjuntos) pasaba de esa
+// cuota en menos de un minuto y Google devolvía 403 rateLimitExceeded, que el CRM mostraba como
+// «Gmail desconectado». Se lleva la cuenta de unidades del último minuto y se espera antes de
+// pasarse; si aun así Google corta (otra función usando el mismo token), se espera y se reintenta.
+const LIMITE_UNIDADES_MINUTO = 5500;
+// Supabase corta la función a los ~150 s: pasado este margen no se espera más y lo que falte
+// queda para la siguiente pasada (no es un error de conexión).
+const MARGEN_TIEMPO_MS = 110_000;
+let inicioPasada = Date.now();
+class SinTiempo extends Error {}
+const gastoReciente: { t: number; u: number }[] = [];
+const dormir = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+function costeGmail(path: string): number {
+  return path.startsWith('threads/') ? 10 : 5;
+}
+
+async function esperarCuota(unidades: number) {
+  for (;;) {
+    const ahora = Date.now();
+    while (gastoReciente.length && ahora - gastoReciente[0].t > 60_000) gastoReciente.shift();
+    const usadas = gastoReciente.reduce((acc, g) => acc + g.u, 0);
+    if (usadas + unidades <= LIMITE_UNIDADES_MINUTO) {
+      gastoReciente.push({ t: ahora, u: unidades });
+      return;
+    }
+    const espera = 60_000 - (ahora - gastoReciente[0].t) + 250;
+    if (ahora + espera - inicioPasada > MARGEN_TIEMPO_MS) throw new SinTiempo('sin tiempo');
+    await dormir(espera);
+  }
+}
+
+function esLimiteDeCuota(status: number, detalle: string): boolean {
+  return status === 429 || (status === 403 && /rateLimitExceeded|RATE_LIMIT_EXCEEDED|userRateLimitExceeded/.test(detalle));
+}
+
 async function gmailFetch<T = unknown>(path: string, token: string): Promise<T> {
-  const res = await fetch(`https://www.googleapis.com/gmail/v1/users/me/${path}`, {
-    headers: { Authorization: `Bearer ${token}` },
-  });
-  if (!res.ok) {
+  for (let intento = 0; ; intento++) {
+    await esperarCuota(costeGmail(path));
+    const res = await fetch(`https://www.googleapis.com/gmail/v1/users/me/${path}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (res.ok) return res.json();
     const detalle = await res.text().catch(() => '');
+    if (esLimiteDeCuota(res.status, detalle)) {
+      const espera = 15_000 * (intento + 1);
+      if (intento >= 3 || Date.now() + espera - inicioPasada > MARGEN_TIEMPO_MS) throw new SinTiempo('sin tiempo');
+      await dormir(espera);
+      continue;
+    }
     throw new Error(`Gmail API ${path} → ${res.status}: ${detalle}`);
   }
-  return res.json();
 }
 
 function base64UrlDecode(data: string): string {
@@ -469,6 +513,7 @@ async function revisarRespuestasPresupuestos(token: string, supabase: SupabaseCl
     try {
       conversacion = await extraerConversacion(threadId!, token);
     } catch (err) {
+      if (err instanceof SinTiempo) throw err;
       log.push(`Error leyendo hilo del presupuesto ${p.numero}: ${String(err)}`);
       continue;
     }
@@ -566,6 +611,7 @@ async function revisarEnviosSolicitudes(token: string, supabase: SupabaseClient,
         token,
       );
     } catch (err) {
+      if (err instanceof SinTiempo) throw err;
       log.push(`Error buscando envíos a ${s.email}: ${String(err)}`);
       continue;
     }
@@ -588,6 +634,7 @@ async function revisarEnviosSolicitudes(token: string, supabase: SupabaseClient,
       try {
         msg = await gmailFetch<GmailMessage>(`messages/${id}?format=minimal`, token);
       } catch (err) {
+        if (err instanceof SinTiempo) throw err;
         log.push(`Error leyendo mensaje ${id} (solicitud ${s.id}): ${String(err)}`);
         continue;
       }
@@ -666,6 +713,7 @@ async function revisarRespuestasSolicitudes(token: string, supabase: SupabaseCli
     try {
       hilo = await gmailFetch<{ messages?: GmailMessage[] }>(`threads/${s.gmail_thread_id}?format=full`, token);
     } catch (err) {
+      if (err instanceof SinTiempo) throw err;
       log.push(`Error leyendo hilo de la solicitud ${s.id}: ${String(err)}`);
       continue;
     }
@@ -768,6 +816,7 @@ async function revisarRespuestasProgramadas(token: string, supabase: SupabaseCli
     try {
       listado = await gmailFetch<{ messages?: { id: string }[] }>(`messages?q=${encodeURIComponent(query)}&maxResults=5`, token);
     } catch (err) {
+      if (err instanceof SinTiempo) throw err;
       log.push(`Error buscando envíos programados para ${s.email}: ${String(err)}`);
       continue;
     }
@@ -794,6 +843,7 @@ async function revisarRespuestasProgramadas(token: string, supabase: SupabaseCli
       try {
         msg = await gmailFetch<GmailMessage>(`messages/${id}?format=minimal`, token);
       } catch (err) {
+        if (err instanceof SinTiempo) throw err;
         log.push(`Error leyendo mensaje programado ${id} (solicitud ${s.id}): ${String(err)}`);
         continue;
       }
@@ -910,6 +960,7 @@ async function detectarConversacionesDirectas(token: string, supabase: SupabaseC
     try {
       hilo = await gmailFetch<{ messages?: GmailMessage[] }>(`threads/${threadId}?format=full`, token);
     } catch (err) {
+      if (err instanceof SinTiempo) throw err;
       log.push(`Error leyendo hilo directo ${threadId}: ${String(err)}`);
       continue;
     }
@@ -1095,6 +1146,7 @@ async function detectarPresupuestosEnviadosPorEmail(token: string, supabase: Sup
     try {
       msg = await gmailFetch<GmailMessage>(`messages/${id}?format=full`, token);
     } catch (err) {
+      if (err instanceof SinTiempo) throw err;
       log.push(`Error leyendo mensaje enviado ${id}: ${String(err)}`);
       continue;
     }
@@ -1185,6 +1237,8 @@ Deno.serve(async (req: Request) => {
   if (!(await esLlamadaAutorizada(req))) return jsonResponse({ ok: false, error: 'No autorizado' }, 401);
 
   const log: string[] = [];
+  inicioPasada = Date.now();
+  gastoReciente.length = 0;
   const supabase = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
   try {
     const forzar = !!(await req.json().catch(() => ({})))?.forzar;
@@ -1205,13 +1259,26 @@ Deno.serve(async (req: Request) => {
       ? (empresaRow.datos.solicitudes_emails_excluidos as string[])
       : [];
 
-    const solicitudesFormulario = await ingerirSolicitudesNuevas(token, supabase, log, listaNegra);
-    const respuestasPresupuestos = await revisarRespuestasPresupuestos(token, supabase, log);
-    const respuestasSolicitudes = await revisarRespuestasSolicitudes(token, supabase, log);
-    const programadosDetectados = await revisarRespuestasProgramadas(token, supabase, log);
-    const enviosSolicitudes = await revisarEnviosSolicitudes(token, supabase, log);
-    const conversacionesDirectas = await detectarConversacionesDirectas(token, supabase, log, listaNegra);
-    const presupuestosEnviados = await detectarPresupuestosEnviadosPorEmail(token, supabase, log);
+    // Cada paso que se queda sin tiempo o sin cuota de Gmail se deja para la siguiente pasada.
+    let sinTiempo = false;
+    const paso = async (nombre: string, fn: () => Promise<number>) => {
+      if (sinTiempo) return 0;
+      try {
+        return await fn();
+      } catch (err) {
+        if (!(err instanceof SinTiempo)) throw err;
+        sinTiempo = true;
+        log.push(`${nombre}: sin tiempo o sin cuota de Gmail en esta pasada; sigue en la próxima.`);
+        return 0;
+      }
+    };
+    const solicitudesFormulario = await paso('Solicitudes nuevas', () => ingerirSolicitudesNuevas(token, supabase, log, listaNegra));
+    const respuestasPresupuestos = await paso('Respuestas a presupuestos', () => revisarRespuestasPresupuestos(token, supabase, log));
+    const respuestasSolicitudes = await paso('Respuestas a solicitudes', () => revisarRespuestasSolicitudes(token, supabase, log));
+    const programadosDetectados = await paso('Envíos programados', () => revisarRespuestasProgramadas(token, supabase, log));
+    const enviosSolicitudes = await paso('Envíos de solicitudes', () => revisarEnviosSolicitudes(token, supabase, log));
+    const conversacionesDirectas = await paso('Conversaciones directas', () => detectarConversacionesDirectas(token, supabase, log, listaNegra));
+    const presupuestosEnviados = await paso('Presupuestos enviados', () => detectarPresupuestosEnviadosPorEmail(token, supabase, log));
     const solicitudesNuevas = solicitudesFormulario + conversacionesDirectas;
     const respuestasDetectadas = respuestasPresupuestos + respuestasSolicitudes;
 

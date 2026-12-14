@@ -1641,3 +1641,10 @@ todo lo que tienen dentro** y un **creador de presupuestos** pensado para el mó
 - **Animaciones** (clases `rp-*` en `globals.css`, apagadas con `prefers-reduced-motion`): hoja que sube con muelle,
   filas y partidas que vuelven con muelle al soltarlas, indicador de la barra que se desliza, entrada escalonada.
 - **Sin probar en un móvil real** (verificado lint, tipos, tests y build); sin migraciones.
+
+## 2026-12-14 — revisar-gmail: «Gmail desconectado» era el límite de cuota de Google
+Desde el 13/12 la campana y `alerta-diaria` avisaban de «Gmail desconectado», pero el token estaba bien: Google
+devolvía 403 `rateLimitExceeded` (6 000 unidades por minuto y usuario) porque una pasada completa hacía demasiadas
+consultas en menos de un minuto. `gmailFetch` lleva ahora la cuenta de unidades del último minuto (límite propio
+5 500) y reintenta si Google corta. Como Supabase para la función a los ~150 s, cada paso que se queda sin tiempo
+(`SinTiempo`) se deja para la siguiente pasada y no se anota como error. Comprobado en vivo: pasada completa en ~97 s.
