@@ -5,7 +5,7 @@ import { configPlantillaDesde } from '../modules/finanzas/DocumentoPreview';
 import { registrarFuentePoppins, FUENTE_PDF } from './fuentePdf';
 import { formatearPrecio } from '../modules/finanzas/lineas';
 
-export type FilaFaltaFinal = { numero: string; cliente: string; pais: 'FR' | 'ES'; total: number; cobrado: number; pendiente: number };
+export type FilaFaltaFinal = { numero: string; cliente: string; direccion: string; pais: 'FR' | 'ES'; total: number; cobrado: number; pendiente: number };
 
 /** Listado interno de presupuestos aceptados con anticipo cobrado y sin factura final (Facturas → Por cobrar,
  * petición de Gabriel 2026-12-14). Mismo encabezado que el listado de proveedores. */
@@ -50,31 +50,33 @@ export async function generarPdfFaltaFacturaFinal(filas: FilaFaltaFinal[]): Prom
   autoTable(doc, {
     startY: 36,
     margin: { left: margen, right: margen, bottom: 20 },
-    head: [['Presupuesto', 'Cliente', 'País', 'Total con IVA', 'Cobrado', 'Pendiente']],
-    body: filas.map((f) => [f.numero, f.cliente, f.pais, formatearPrecio(f.total), formatearPrecio(f.cobrado), formatearPrecio(f.pendiente)]),
+    head: [['Presupuesto', 'Cliente', 'Dirección', 'País', 'Total con IVA', 'Cobrado', 'Pendiente']],
+    body: filas.map((f) => [f.numero, f.cliente, f.direccion, f.pais, formatearPrecio(f.total), formatearPrecio(f.cobrado), formatearPrecio(f.pendiente)]),
     foot: [[
       'Total',
       `${filas.length} presupuesto${filas.length === 1 ? '' : 's'}`,
+      '',
       '',
       formatearPrecio(suma('total')),
       formatearPrecio(suma('cobrado')),
       formatearPrecio(suma('pendiente')),
     ]],
     showFoot: 'lastPage',
-    styles: { font: FUENTE_PDF, fontSize: 8.5, lineColor: GRIS_BORDE, lineWidth: 0.1, valign: 'middle' },
+    styles: { font: FUENTE_PDF, fontSize: 8, lineColor: GRIS_BORDE, lineWidth: 0.1, valign: 'middle' },
     headStyles: { fillColor: colorRgb, textColor: 255, fontStyle: 'bold' },
     footStyles: { fillColor: [234, 242, 237], textColor: [30, 30, 30], fontStyle: 'bold' },
     alternateRowStyles: { fillColor: [245, 245, 244] },
     columnStyles: {
-      0: { fontStyle: 'bold', cellWidth: 28 },
-      2: { halign: 'center', cellWidth: 13 },
-      3: { halign: 'right', cellWidth: 28 },
-      4: { halign: 'right', cellWidth: 27 },
-      5: { halign: 'right', cellWidth: 27, fontStyle: 'bold' },
+      0: { fontStyle: 'bold', cellWidth: 24 },
+      1: { cellWidth: 32 },
+      3: { halign: 'center', cellWidth: 10 },
+      4: { halign: 'right', cellWidth: 23 },
+      5: { halign: 'right', cellWidth: 22 },
+      6: { halign: 'right', cellWidth: 22, fontStyle: 'bold' },
     },
     didParseCell: (d) => {
-      if (d.section !== 'body' && d.column.index >= 3) d.cell.styles.halign = 'right';
-      if (d.section !== 'body' && d.column.index === 2) d.cell.styles.halign = 'center';
+      if (d.section !== 'body' && d.column.index >= 4) d.cell.styles.halign = 'right';
+      if (d.section !== 'body' && d.column.index === 3) d.cell.styles.halign = 'center';
     },
   });
 
