@@ -99,8 +99,10 @@ describe('calcularKpis', () => {
       'Primer cobro recibido',
       'Todo cobrado',
       'Falta por cobrar',
+      'Falta factura final',
     ]);
-    expect(k.tarjetas.map((t) => t.valor)).toEqual(['1 100 €', '330 €', '1 100 €', '1 870 €']);
+    expect(k.tarjetas.map((t) => t.valor)).toEqual(['1 100 €', '330 €', '1 100 €', '1 870 €', '2']);
+    expect(k.tarjetas[4].detalle).toBe('770 € pendiente de cobro');
     expect(k.tarjetas[3].detalle).toBe('43 % cobrado');
     expect(k.nota).toContain('1 orientativo aceptado');
   });
@@ -150,5 +152,28 @@ describe('cumpleSubfiltro', () => {
     const o = p({ id: 'o', tipo: 'orientativo' });
     expect(cumpleSubfiltro(o, 'porConvertir', ctx())).toBe(true);
     expect(cumpleSubfiltro(o, 'porConvertir', ctx({ convertidos: new Set(['o']) }))).toBe(false);
+  });
+});
+
+describe('falta factura final', () => {
+  it('con cobro y sin factura final sí; sin cobro, con final u orientativo no', () => {
+    const a = p({ id: 'a' });
+    const cobrado = new Map([['a', 330]]);
+    expect(cumpleSubfiltro(a, 'sinFinal', ctx({ cobrado }))).toBe(true);
+    expect(cumpleSubfiltro(a, 'sinFinal', ctx())).toBe(false);
+    const conFinal = ctx({
+      cobrado,
+      facturas: [{ presupuesto_id: 'a', tipo: 'normal', estado_cobro: 'Pendiente', monto_pagado: 0 }],
+    });
+    expect(cumpleSubfiltro(a, 'sinFinal', conFinal)).toBe(false);
+    expect(cumpleSubfiltro(p({ id: 'a', tipo: 'orientativo' }), 'sinFinal', ctx({ cobrado }))).toBe(false);
+  });
+  it('cuenta también el cobrado entero solo con acomptes', () => {
+    const a = p({ id: 'a' });
+    const c = ctx({
+      cobrado: new Map([['a', 1100]]),
+      facturas: [{ presupuesto_id: 'a', tipo: 'acompte', estado_cobro: 'Cobrada', monto_pagado: 1100 }],
+    });
+    expect(cumpleSubfiltro(a, 'sinFinal', c)).toBe(true);
   });
 });

@@ -15,6 +15,7 @@ export type Subfiltro =
   | 'primer'
   | 'pagado'
   | 'falta'
+  | 'sinFinal'
   | 'semana'
   | 'caducado'
   | 'enlace'
@@ -95,6 +96,14 @@ export function faseCobro(
   return 'primer';
 }
 
+/** Aceptado normal con algún cobro y sin factura final (tipo normal) todavía: toca emitirla (petición de
+ * Gabriel 2026-12-14). Cuenta también el que ya está cobrado entero solo con acomptes. */
+export function faltaFacturaFinal(p: PresupuestoLista, ctx: Pick<ContextoKpis, 'cobrado' | 'facturas'>): boolean {
+  if (p.estado !== 'Aceptado' || !esNormal(p)) return false;
+  if ((ctx.cobrado.get(p.id) ?? 0) <= 0.01) return false;
+  return !ctx.facturas.some((f) => f.presupuesto_id === p.id && f.tipo === 'normal');
+}
+
 /** Lo cobrado que cuenta en los KPIs: nunca más que el total del presupuesto. */
 export function cobradoDe(p: PresupuestoLista, ctx: ContextoKpis): number {
   const f = faseCobro(p, ctx);
@@ -112,6 +121,7 @@ export const ETIQUETA_SUBFILTRO: Record<Subfiltro, string> = {
   primer: 'Primer cobro recibido',
   pagado: 'Todo cobrado',
   falta: 'Falta por cobrar',
+  sinFinal: 'Falta factura final',
   semana: 'Caducan esta semana',
   caducado: 'Caducados sin respuesta',
   enlace: 'Con enlace de firma',
@@ -129,6 +139,8 @@ export function cumpleSubfiltro(p: PresupuestoLista, s: Subfiltro, ctx: Contexto
       return fase === s;
     case 'falta':
       return fase === 'sin' || fase === 'primer';
+    case 'sinFinal':
+      return faltaFacturaFinal(p, ctx);
     case 'semana':
       return p.estado === 'Pendiente' && dias !== null && dias >= 0 && dias <= 7;
     case 'caducado':
@@ -237,6 +249,7 @@ export function calcularKpis(
     const priTot = suma(pri, totalConIva);
     const priCob = suma(pri, (p) => cobradoDe(p, ctx));
     const sinTot = suma(sin, totalConIva);
+    const sinFin = normales.filter((p) => faltaFacturaFinal(p, ctx));
     out.tarjetas.push(
       {
         subfiltro: 'sin',
@@ -265,6 +278,13 @@ export function calcularKpis(
         valor: eur(tt - cob),
         detalle: `${tt ? Math.round((cob / tt) * 100) : 0} % cobrado`,
         color: '#e3b25a',
+      },
+      {
+        subfiltro: 'sinFinal',
+        label: 'Falta factura final',
+        valor: String(sinFin.length),
+        detalle: `${eur(suma(sinFin, (p) => totalConIva(p) - cobradoDe(p, ctx)))} pendiente de cobro`,
+        color: '#8a6fc4',
       },
     );
     const w = tt || 1;
