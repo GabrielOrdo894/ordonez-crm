@@ -1,10 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { FileSpreadsheet, FileText } from 'lucide-react';
-import { generarPdfFaltaFacturaFinal } from '../../../lib/generarPdfFaltaFacturaFinal';
-import { useToast } from '../../../hooks/useToast';
+import { Download } from 'lucide-react';
 import { supabase } from '../../../lib/supabase';
-import { exportarCSV } from '../../../lib/exportarCSV';
 import { hoyLocalIso } from '../../../lib/fechas';
 import { formatearPrecio } from '../lineas';
 import {
@@ -18,6 +15,7 @@ import {
 } from '../presupuestos/listaKpis';
 import type { FacturaParaCobro } from '../presupuestos/estadoCobro';
 import type { Factura } from './types';
+import { DescargarFaltaFinalModal, type FilaDescarga } from './DescargarFaltaFinalModal';
 
 // Presupuestos aceptados con algún cobro y sin factura final todavía (petición de Gabriel 2026-12-14): el mismo
 // criterio que el filtro «Falta factura final» de Presupuestos, visto desde «Por cobrar» y descargable.
@@ -28,12 +26,13 @@ type PresupuestoFila = PresupuestoLista & {
   titulo: string | null;
   cliente_dir: string | null;
   cliente_dir_extra: string | null;
+  idioma: string | null;
 };
 
 const direccionDe = (p: PresupuestoFila) => [p.cliente_dir, p.cliente_dir_extra].filter(Boolean).join(', ');
 
 const SELECT =
-  'id, numero, cliente_nombre, titulo, cliente_dir, cliente_dir_extra, estado, tipo, pais, tipo_iva, lineas, fecha_validez, documenso_signing_url, presupuesto_origen_id';
+  'id, numero, cliente_nombre, titulo, idioma, cliente_dir, cliente_dir_extra, estado, tipo, pais, tipo_iva, lineas, fecha_validez, documenso_signing_url, presupuesto_origen_id';
 
 export function FaltaFacturaFinal({
   facturas,
@@ -58,8 +57,7 @@ export function FaltaFacturaFinal({
     },
   });
 
-  const toast = useToast();
-  const [generando, setGenerando] = useState(false);
+  const [descargando, setDescargando] = useState(false);
 
   const filas = useMemo(() => {
     const dePresupuesto = facturas.filter((f) => f.presupuesto_id);
@@ -89,58 +87,18 @@ export function FaltaFacturaFinal({
 
   if (filas.length === 0) return null;
 
-  const descargarPdf = async () => {
-    setGenerando(true);
-    try {
-      const blob = await generarPdfFaltaFacturaFinal(
-        filas.map((f) => ({
-          numero: f.p.numero ?? '—',
-          cliente: f.p.cliente_nombre ?? '—',
-          direccion: direccionDe(f.p),
-          obra: f.p.titulo ?? '',
-          pais: paisCodigo(f.p),
-          total: f.total,
-          cobrado: f.cobrado,
-          pendiente: f.pendiente,
-        })),
-      );
-      const url = URL.createObjectURL(blob);
-      const enlace = document.createElement('a');
-      enlace.href = url;
-      enlace.download = `falta-factura-final-${hoyLocalIso()}.pdf`;
-      enlace.click();
-      URL.revokeObjectURL(url);
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : 'No se pudo generar el PDF');
-    } finally {
-      setGenerando(false);
-    }
-  };
-
-  const descargarCsv = () =>
-    exportarCSV(
-      `falta-factura-final-${hoyLocalIso()}.csv`,
-      [
-        { key: 'numero', label: 'Presupuesto' },
-        { key: 'cliente', label: 'Cliente' },
-        { key: 'direccion', label: 'Dirección' },
-        { key: 'obra', label: 'Obra' },
-        { key: 'pais', label: 'País' },
-        { key: 'total', label: 'Total con IVA' },
-        { key: 'cobrado', label: 'Cobrado' },
-        { key: 'pendiente', label: 'Pendiente' },
-      ],
-      filas.map((f) => ({
-        numero: f.p.numero,
-        cliente: f.p.cliente_nombre,
-        direccion: direccionDe(f.p),
-        obra: f.p.titulo ?? '',
-        pais: paisCodigo(f.p) === 'FR' ? 'Francia' : 'España',
-        total: formatearPrecio(f.total),
-        cobrado: formatearPrecio(f.cobrado),
-        pendiente: formatearPrecio(f.pendiente),
-      })),
-    );
+  const filasDescarga: FilaDescarga[] = filas.map((f) => ({
+    id: f.p.id,
+    numero: f.p.numero ?? '—',
+    cliente: f.p.cliente_nombre ?? '—',
+    direccion: direccionDe(f.p),
+    obra: f.p.titulo ?? '',
+    pais: paisCodigo(f.p),
+    idioma: f.p.idioma === 'Français' ? 'fr' : 'es',
+    total: f.total,
+    cobrado: f.cobrado,
+    pendiente: f.pendiente,
+  }));
 
   const sumaPendiente = filas.reduce((s, f) => s + f.pendiente, 0);
 
@@ -155,20 +113,11 @@ export function FaltaFacturaFinal({
         <div className="ml-auto flex items-center gap-2">
           <button
             type="button"
-            onClick={descargarPdf}
-            disabled={generando}
-            className="flex items-center gap-1.5 bg-brand text-white px-3 py-1.5 rounded-sm text-sm disabled:opacity-60"
+            onClick={() => setDescargando(true)}
+            className="flex items-center gap-1.5 bg-brand text-white px-3 py-1.5 rounded-sm text-sm"
           >
-            <FileText size={14} />
-            {generando ? 'Generando…' : 'Descargar PDF'}
-          </button>
-          <button
-            type="button"
-            onClick={descargarCsv}
-            className="flex items-center gap-1.5 bg-white border border-gray-200 text-gray-700 px-3 py-1.5 rounded-sm text-sm hover:border-brand"
-          >
-            <FileSpreadsheet size={14} />
-            Excel (CSV)
+            <Download size={14} />
+            Descargar listado
           </button>
         </div>
       </div>
@@ -206,6 +155,7 @@ export function FaltaFacturaFinal({
           ))}
         </tbody>
       </table>
+      {descargando && <DescargarFaltaFinalModal filas={filasDescarga} onClose={() => setDescargando(false)} />}
     </section>
   );
 }
