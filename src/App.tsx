@@ -207,7 +207,8 @@ export default function App() {
               <Route path="/contabilidad/operaciones" element={<OperacionesDiversasPage />} />
               <Route path="/contabilidad/cierre-mensual" element={<CierreMensualPage />} />
             </Route>
-            <Route path="/fiscalidad" element={<Navigate to="/fiscalidad/dashboard" replace />} />
+            <Route path="/fiscalidad" element={<Navigate to="/fiscalidad/inicio" replace />} />
+            <Route path="/contabilidad/asistente-iva" element={<Navigate to="/fiscalidad/tva" replace />} />
             <Route path="/fiscalidad/:tab" element={<FiscalidadPage />} />
             <Route path="/dashboard" element={<DashboardHubPage />} />
             <Route path="/papelera" element={<PapeleraPage />} />

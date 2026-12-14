@@ -118,3 +118,31 @@ export async function liquidacionTvaRegistrada(mesISO: string): Promise<boolean>
     );
   return [...netos.values()].some((n) => n !== 0);
 }
+
+// Pago de la CA3 a la DGFiP (2026-12-14): 44551 contra 512, con el mismo concepto que el pago de
+// septiembre de 2026 registrado a mano. Pagar la TVA nunca es un gasto.
+export function conceptoPagoTva(mesISO: string): string {
+  const [anio, mes] = mesISO.split('-').map(Number);
+  return `Paiement TVA ${MESES_FR[mes - 1]} ${anio} (CA3) — DGFiP`;
+}
+
+export function lineasPagoTva(importe: number): LineaOperacion[] {
+  return [
+    { cuenta: CUENTA_TVA_A_PAGAR, debe: importe, haber: 0 },
+    { cuenta: '512', debe: 0, haber: importe },
+  ];
+}
+
+// ¿Hay ya un pago vivo (no anulado) de la CA3 de ese mes en el libro?
+export async function pagoTvaRegistrado(mesISO: string): Promise<boolean> {
+  const [anio, mes] = mesISO.split('-').map(Number);
+  const { data, error } = await supabase
+    .from('asientos_contables')
+    .select('debe, haber')
+    .eq('documento_tipo', 'operacion')
+    .eq('cuenta', CUENTA_TVA_A_PAGAR)
+    .like('concepto', `Paiement TVA ${MESES_FR[mes - 1]} ${anio}%`);
+  if (error) throw error;
+  const neto = (data ?? []).reduce((s, a) => s + Math.round(Number(a.debe) * 100) - Math.round(Number(a.haber) * 100), 0);
+  return neto !== 0;
+}

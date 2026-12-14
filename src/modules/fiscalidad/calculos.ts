@@ -46,6 +46,13 @@ function iso(anio: number, mes1: number, dia: number) {
   return `${anio}-${String(mes1).padStart(2, '0')}-${String(dia).padStart(2, '0')}`;
 }
 
+// Fecha límite de la CA3 del mes `mes` de `anio`: el día `dia` del mes siguiente (fiscal_config,
+// clave tva_deadline_dia, 21 por defecto). Única fuente para el calendario fiscal, el asistente de TVA
+// y las cabeceras de Fiscalidad (2026-12-14: el asistente decía el 19 y el calendario el 21).
+export function fechaLimiteCa3(anio: number, mes: number, dia: number): string {
+  return mes === 12 ? iso(anio + 1, 1, dia) : iso(anio, mes + 1, dia);
+}
+
 export function limitesEjercicio(anio: number) {
   if (anio === 2026) return { inicio: '2026-07-01', fin: '2026-12-31', meses: 6 };
   return { inicio: iso(anio, 1, 1), fin: iso(anio, 12, 31), meses: 12 };
@@ -523,13 +530,11 @@ export function generarEcheances(anio: number, config: ConfigFn, datos: DatosEst
   let totalAcomptes = 0;
 
   for (let mes = 1; mes <= 12; mes++) {
-    const anioLimite = mes === 12 ? anio + 1 : anio;
-    const mesLimite = mes === 12 ? 1 : mes + 1;
     const tva = datos.tvaPorMes?.[`${anio}-${String(mes).padStart(2, '0')}`];
     echeances.push({
       tipo: 'CA3',
       titulo: `CA3 — TVA de ${MESES[mes - 1]} ${anio}`,
-      fecha_limite: iso(anioLimite, mesLimite, tvaDeadlineDia),
+      fecha_limite: fechaLimiteCa3(anio, mes, tvaDeadlineDia),
       organismo: 'DGFiP',
       url_oficial: 'https://www.impots.gouv.fr',
       // Un mes con crédito de TVA no paga nada: 0, no un importe negativo.

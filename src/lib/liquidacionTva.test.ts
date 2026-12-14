@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { conceptoLiquidacionTva, construirLiquidacionTva } from './liquidacionTva';
+import { conceptoLiquidacionTva, conceptoPagoTva, construirLiquidacionTva, lineasPagoTva } from './liquidacionTva';
 import { validarOperacionDiversa } from './asientosContables';
 
 describe('construirLiquidacionTva', () => {
@@ -65,5 +65,17 @@ describe('construirLiquidacionTva', () => {
 
   it('concepto igual al de la liquidación manual de septiembre', () => {
     expect(conceptoLiquidacionTva('2026-09')).toBe('Liquidation TVA septembre 2026 (CA3)');
+  });
+});
+
+describe('pago de la CA3', () => {
+  it('mismo concepto que el pago de septiembre registrado a mano', () => {
+    expect(conceptoPagoTva('2026-09')).toBe('Paiement TVA septembre 2026 (CA3) — DGFiP');
+  });
+  it('44551 contra 512: no es un gasto y cuadra', () => {
+    const lineas = lineasPagoTva(380);
+    expect(lineas.map((l) => l.cuenta)).toEqual(['44551', '512']);
+    expect(lineas.some((l) => l.cuenta.startsWith('6'))).toBe(false);
+    expect(validarOperacionDiversa(lineas, conceptoPagoTva('2026-10'), '2026-12-02')).toBeNull();
   });
 });

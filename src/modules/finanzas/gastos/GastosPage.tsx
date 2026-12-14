@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { useLocation } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Search, Eye, Copy, Check, X } from 'lucide-react';
 import { supabase } from '../../../lib/supabase';
@@ -83,6 +84,15 @@ export default function GastosPage() {
       return data as Gasto[];
     },
   });
+
+  // Enlace directo a un gasto (p. ej. desde el desglose de la CA3 en Fiscalidad → TVA): abre su resumen.
+  const location = useLocation();
+  const verGastoId = (location.state as { verGastoId?: string } | null)?.verGastoId;
+  useEffect(() => {
+    if (!verGastoId || !gastos) return;
+    const encontrado = gastos.find((g) => g.id === verGastoId);
+    if (encontrado) setGastoEnResumen(encontrado);
+  }, [verGastoId, gastos]);
 
   // Antes de borrar un gasto ya contabilizado (Francia) hay que rectificar su asiento — si no, el
   // gasto desaparece del CRM pero el asiento se queda huérfano para siempre en el libro diario

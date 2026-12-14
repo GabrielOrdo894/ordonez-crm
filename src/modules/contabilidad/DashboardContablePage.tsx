@@ -30,8 +30,8 @@ import type { Gasto } from '../finanzas/gastos/types';
 const ACCESOS_CONTABILIDAD = [
   { to: '/contabilidad/diario', label: 'Libro diario', icon: NotebookPen },
   { to: '/contabilidad/mayor', label: 'Libro mayor', icon: Rows3 },
-  { to: '/fiscalidad/inmovilizado', label: 'Inmovilizado', icon: Boxes },
-  { to: '/fiscalidad/liasse', label: 'Liasse fiscale', icon: FileText },
+  { to: '/fiscalidad/resultado?ver=inmovilizado', label: 'Inmovilizado', icon: Boxes },
+  { to: '/fiscalidad/resultado?ver=liasse', label: 'Liasse fiscale', icon: FileText },
 ];
 
 const MESES = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];

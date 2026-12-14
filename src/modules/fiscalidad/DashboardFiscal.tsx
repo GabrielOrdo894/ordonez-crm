@@ -29,7 +29,6 @@ import { useEjercicioFiscal } from './useEjercicioFiscal';
 import { calcularIS } from './calculos';
 import { fmt } from './format';
 import { Faq } from './Faq';
-import { QueNecesitasHoy } from './QueNecesitasHoy';
 
 const MESES = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
 
@@ -169,7 +168,6 @@ export function DashboardFiscal() {
 
   return (
     <div className="flex flex-col gap-4">
-      <QueNecesitasHoy />
 
       <div className="flex items-center gap-1.5">
         <p className="text-xs uppercase tracking-widest text-gray-400 font-semibold">

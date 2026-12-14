@@ -124,13 +124,14 @@ const FISCALIDAD_SECTION: NavSection = {
   title: 'Fiscalidad',
   icon: Landmark,
   items: [
-    { to: '/fiscalidad/dashboard', label: 'Dashboard', icon: LayoutDashboard },
+    { to: '/fiscalidad/inicio', label: 'Inicio', icon: LayoutDashboard },
     { to: '/fiscalidad/tva', label: 'TVA', icon: Percent },
-    { to: '/fiscalidad/is', label: 'Impôt sur les Sociétés', icon: Scale },
-    { to: '/fiscalidad/cotisations', label: 'Cotisations URSSAF', icon: PiggyBank },
-    { to: '/fiscalidad/salario', label: 'Salario vs Dividendos', icon: Banknote },
-    { to: '/fiscalidad/renta', label: 'Renta del gérant (IR)', icon: ScrollText },
-    { to: '/fiscalidad/calendario', label: 'Calendario fiscal', icon: CalendarClock },
+    { to: '/fiscalidad/resultado', label: 'Resultado e IS', icon: Scale },
+    { to: '/fiscalidad/sueldo', label: 'Sueldo y URSSAF', icon: PiggyBank },
+    { to: '/fiscalidad/apartar', label: 'Apartar', icon: Banknote },
+    { to: '/fiscalidad/renta', label: 'Renta del hogar', icon: ScrollText },
+    { to: '/fiscalidad/calendario', label: 'Calendario', icon: CalendarClock },
+    { to: '/fiscalidad/documentos', label: 'Documentos', icon: FileText },
   ],
 };
 

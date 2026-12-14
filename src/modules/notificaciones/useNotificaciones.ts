@@ -364,10 +364,10 @@ export function useNotificaciones() {
         a.tipo === 'tva_urgente' || a.tipo === 'tva_declarable'
           ? 'tva'
           : a.tipo === 'tramo_cerca' || a.tipo === 'tramo_superado'
-            ? 'is'
+            ? 'resultado'
             : a.tipo === 'echeance_urgente' || a.tipo === 'decennale'
               ? 'calendario'
-              : 'dashboard';
+              : 'inicio';
       lista.push({
         id: `fiscal-${a.id}`,
         categoria: 'fiscal',

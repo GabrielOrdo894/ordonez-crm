@@ -1652,3 +1652,41 @@ consultas en menos de un minuto. `gmailFetch` lleva ahora la cuenta de unidades 
 ## 2026-12-14 — solicitud-web: idioma real del cliente (Studio en alemán y ruso)
 
 ordonezstudio.com tiene páginas en fr, de y ru y su formulario envía `idioma` con el lang de la página. `solicitudes.idioma` sigue siendo es/fr (el CRM solo trabaja en esos dos), pero si el cliente escribe desde una página en alemán, ruso o euskera se añade al comentario «Idioma del cliente: … (contestar en ese idioma)» y el aviso interno muestra ese idioma.
+
+## 2026-12-14 — Fiscalidad con el diseño «Base» (8 pestañas, CA3 en 3 pasos, claro/oscuro)
+
+Gabriel eligió el diseño «Base» (variante 1 del mockup del 14/12). `/fiscalidad/:tab` tiene ahora 8 pestañas con
+píldoras: Inicio, TVA, Resultado e IS, Sueldo y URSSAF, Apartar, Renta del hogar, Calendario y Documentos. Cada una:
+KPIs → gráfico con pregunta, cifra grande y «qué hacer» → la herramienta de siempre.
+
+- **Datos**: `useResumenFiscal` junta libro (706, clase 6 sin 641/645/646/695, 455, 512, 4191), `gerant_config`,
+  `fiscal_config`, la CA3 del asistente y el calendario. El sueldo del año = 641 registrado + sueldo mensual
+  (compartido entre pestañas) × meses pendientes, desde `remuneracion_desde` (sep. 2026). URSSAF con `calcularTNS`
+  sobre el neto del año. Lo que no está en el CRM (taxe foncière, luz, internet, m², sueldo de la pareja, ventas
+  previstas, beneficio 2027) son campos marcados «ejemplo», guardados en `localStorage` (`fiscalidad-estado-v1`).
+- **Nada se pierde**: IS, inmovilizado, cierre y liasse viven en Resultado e IS (`?ver=`); cotisations, salario
+  vs dividendos y simulador en Sueldo y URSSAF; la declaración de renta en Renta; el calendario y el registro de
+  décisions en sus pestañas; el dashboard anterior (sin «Qué necesitas hoy», borrado) bajo «Más detalle» en Inicio;
+  alertas en Inicio. Rutas antiguas → nuevas con `Navigate` (dashboard→inicio, is→resultado,
+  inmovilizado/cierre/liasse→resultado?ver=…, cotisations/salario/simulador→sueldo?ver=…); la campana, el Sidebar,
+  el Topbar, `DashboardContablePage` y `TabDocumentos` apuntan ya a las nuevas. `/contabilidad/asistente-iva` →
+  `/fiscalidad/tva`.
+- **CA3 en 3 pasos** (Revisar · Declarar · Pagar y cerrar). El cálculo se sacó tal cual de `AsistenteIvaPage` a
+  `contabilidad/calculoCa3.ts` (`calcularCa3`, `filasCa3`) y las consultas a `useCa3Mes`; el test con los datos de
+  noviembre 2026 (fixture anonimizado) fija las cifras: A1 22 557, A3 216, B2 6 647, 08 7 638/1 528,
+  9B 21 782/2 178, 16 3 706, 17 1 329, 20 3 637, 23 3 637, 28 = 32 = 69 €, idénticas antes y después. Cada casilla
+  con «Copiar», desplegable con los documentos (enlace a factura o gasto: `GastosPage` abre el gasto con
+  `state.verGastoId`) y «Copiar todo». Marcar declarada hace lo mismo que antes (declaraciones_iva + bloqueo +
+  liquidación opcional) y se puede registrar el pago 44551 → 512 (`lineasPagoTva`, nunca como gasto).
+- **Una sola fecha límite de la CA3**: `fechaLimiteCa3` (día `tva_deadline_dia` de fiscal_config, 21) en el
+  calendario, el asistente y las cabeceras; el asistente usaba el día 19.
+- **Pago de la TVA de octubre como gasto** (gasto 6351 «impot octobre», 380 €, 02/12/2026): se detecta
+  (`pagosTvaRegistradosComoGasto`), no cuenta en el resultado de las cabeceras y `AvisoPagoTvaComoGasto` ofrece
+  corregirlo con confirmación: liquidación de octubre si falta, contraasientos del gasto, soltar el banco, quitar
+  el gasto (el justificante se queda en Storage) y el pago como operación diversa 44551 → 512. **No se ha
+  ejecutado**: lo pulsa Gabriel.
+- **Claro/oscuro solo en Fiscalidad**: botón sol/luna; clases `.fisc-claro`/`.fisc-oscuro` en el contenedor que
+  redefinen los tokens de color (no toca el modo del resto del CRM); recuerda la elección en `fiscalidad-tema` y la
+  primera vez sigue `prefers-color-scheme`. Animaciones `fisc-*` apagadas con `prefers-reduced-motion`.
+- Sin migraciones. Verificado con test, lint, tsc y build, y en navegador con datos reales sembrados en una vista
+  previa local sin sesión (no hay contraseña en local); falta probarlo con sesión.

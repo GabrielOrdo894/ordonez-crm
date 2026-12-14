@@ -307,3 +307,158 @@ input[type='date']:focus::-webkit-calendar-picker-indicator {
     transition: none !important;
   }
 }
+
+/* ============================================================================
+   Fiscalidad — modo claro/oscuro SOLO dentro de la sección (rediseño «Base», 2026-12-14).
+   El botón sol/luna de la cabecera pone .fisc-claro o .fisc-oscuro en el contenedor de Fiscalidad:
+   se redefinen los tokens del tema solo ahí (el resto del CRM sigue con su modo). Paleta oscura
+   propia, gris verdoso muy oscuro con el verde #5fb385, la misma del mockup elegido.
+   ========================================================================== */
+.fisc-claro {
+  --color-brand: 26 92 56;
+  --color-brand-dark: 15 61 36;
+  --color-brand-light: 234 242 237;
+  --color-brand-hover: 205 221 213;
+  --color-gray-50: 249 250 251;
+  --color-gray-100: 243 244 246;
+  --color-gray-200: 229 231 235;
+  --color-gray-300: 209 213 219;
+  --color-gray-400: 156 163 175;
+  --color-gray-500: 107 114 128;
+  --color-gray-600: 75 85 99;
+  --color-gray-700: 55 65 81;
+  --color-gray-800: 31 41 55;
+  --color-gray-900: 17 24 39;
+  --color-surface: 255 255 255;
+  --color-app: 244 244 242;
+  --fisc-rojo: 180 35 24;
+  --fisc-rojo-suave: 251 236 235;
+  --fisc-gris-barra: 201 204 209;
+  --fisc-gris-oscuro: 139 144 151;
+  --fisc-ejemplo-bg: 255 244 214;
+  --fisc-ejemplo-text: 122 90 0;
+  --fisc-sobre-verde: 255 255 255;
+  color-scheme: light;
+}
+
+.fisc-oscuro {
+  --color-brand: 95 179 133;
+  --color-brand-dark: 74 150 108;
+  --color-brand-light: 28 47 36;
+  --color-brand-hover: 38 69 53;
+  --color-gray-50: 27 36 31;
+  --color-gray-100: 33 43 37;
+  --color-gray-200: 42 53 47;
+  --color-gray-300: 60 72 65;
+  --color-gray-400: 123 134 128;
+  --color-gray-500: 145 156 150;
+  --color-gray-600: 169 179 173;
+  --color-gray-700: 198 206 201;
+  --color-gray-800: 220 226 222;
+  --color-gray-900: 232 236 233;
+  --color-surface: 24 32 27;
+  --color-app: 16 21 18;
+  --badge-pendiente-bg: 59 51 23;
+  --badge-pendiente-text: 240 210 122;
+  --badge-confirmada-bg: 23 37 65;
+  --badge-confirmada-text: 147 197 253;
+  --badge-vencida-bg: 58 31 29;
+  --badge-vencida-text: 240 135 126;
+  --badge-aceptado-orientativo-bg: 28 47 36;
+  --badge-aceptado-orientativo-text: 134 212 168;
+  --badge-en-espera-bg: 54 36 20;
+  --badge-en-espera-text: 245 181 120;
+  --fisc-rojo: 240 135 126;
+  --fisc-rojo-suave: 58 31 29;
+  --fisc-gris-barra: 74 85 80;
+  --fisc-gris-oscuro: 126 138 132;
+  --fisc-ejemplo-bg: 59 51 23;
+  --fisc-ejemplo-text: 240 210 122;
+  --fisc-sobre-verde: 14 23 18;
+  color-scheme: dark;
+}
+
+.fisc-raiz {
+  background-color: rgb(var(--color-app));
+  color: rgb(var(--color-gray-900));
+}
+
+/* Sobre el verde claro del modo oscuro el texto blanco no se lee: va casi negro (como en el mockup). */
+.fisc-oscuro .bg-brand,
+.fisc-oscuro .bg-brand-dark,
+.fisc-oscuro .hover\:bg-brand-dark:hover {
+  color: rgb(14 23 18);
+}
+.fisc-oscuro .bg-brand .text-white,
+.fisc-oscuro .bg-brand.text-white {
+  color: rgb(14 23 18);
+}
+
+/* Colores fijos de Tailwind que usan las herramientas de Fiscalidad (avisos ámbar y rojos). */
+.fisc-oscuro .bg-white { background-color: rgb(var(--color-surface)); }
+.fisc-oscuro .bg-amber-50 { background-color: rgb(59 51 23); }
+.fisc-oscuro .border-amber-200,
+.fisc-oscuro .border-amber-300 { border-color: rgb(102 86 34); }
+.fisc-oscuro .text-amber-600,
+.fisc-oscuro .text-amber-700,
+.fisc-oscuro .text-amber-800 { color: rgb(240 210 122); }
+.fisc-oscuro .bg-red-50,
+.fisc-oscuro .hover\:bg-red-100:hover { background-color: rgb(58 31 29); }
+.fisc-oscuro .border-red-200,
+.fisc-oscuro .border-red-400 { border-color: rgb(110 52 48); }
+.fisc-oscuro .text-red-500,
+.fisc-oscuro .text-red-600,
+.fisc-oscuro .text-red-700,
+.fisc-oscuro .hover\:text-red-600:hover { color: rgb(240 135 126); }
+.fisc-oscuro .text-blue-600 { color: rgb(147 197 253); }
+
+/* Gráficos de recharts con colores fijos en las herramientas existentes. */
+.fisc-oscuro .recharts-cartesian-grid line { stroke: rgb(42 53 47); }
+.fisc-oscuro .recharts-cartesian-axis-line { stroke: rgb(42 53 47); }
+.fisc-oscuro .recharts-text,
+.fisc-oscuro .recharts-legend-item-text { fill: rgb(169 179 173); color: rgb(169 179 173) !important; }
+.fisc-oscuro [fill='#1a5c38'] { fill: rgb(95 179 133); }
+.fisc-oscuro [stroke='#1a5c38'] { stroke: rgb(95 179 133); }
+.fisc-oscuro [fill='#b91c1c'] { fill: rgb(240 135 126); }
+.fisc-oscuro [stroke='#b91c1c'] { stroke: rgb(240 135 126); }
+.fisc-oscuro .recharts-default-tooltip {
+  background-color: rgb(24 32 27) !important;
+  border-color: rgb(42 53 47) !important;
+  color: rgb(232 236 233);
+}
+
+/* Animaciones suaves del mockup: barras que crecen, panel que entra al cambiar de pestaña. */
+@keyframes fisc-crece {
+  from { transform: scaleX(0); }
+  to { transform: none; }
+}
+@keyframes fisc-crece-y {
+  from { transform: scaleY(0); }
+  to { transform: none; }
+}
+@keyframes fisc-sube {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+.fisc-crece { transform-origin: left; animation: fisc-crece 0.7s ease-out both; }
+.fisc-sube { animation: fisc-sube 0.25s ease-out both; }
+.fisc-desplegable {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 0.25s ease-out;
+}
+.fisc-desplegable[data-abierto='true'] { grid-template-rows: 1fr; }
+.fisc-desplegable > div { overflow: hidden; }
+.fisc-gira { transition: transform 0.2s ease-out; }
+.fisc-sin-barra { scrollbar-width: none; }
+.fisc-sin-barra::-webkit-scrollbar { display: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  .fisc-crece,
+  .fisc-sube,
+  .fisc-desplegable,
+  .fisc-gira {
+    animation: none !important;
+    transition: none !important;
+  }
+}
