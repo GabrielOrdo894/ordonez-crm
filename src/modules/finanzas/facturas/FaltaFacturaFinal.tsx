@@ -25,6 +25,7 @@ import type { Factura } from './types';
 type PresupuestoFila = PresupuestoLista & {
   numero: string | null;
   cliente_nombre: string | null;
+  titulo: string | null;
   cliente_dir: string | null;
   cliente_dir_extra: string | null;
 };
@@ -32,7 +33,7 @@ type PresupuestoFila = PresupuestoLista & {
 const direccionDe = (p: PresupuestoFila) => [p.cliente_dir, p.cliente_dir_extra].filter(Boolean).join(', ');
 
 const SELECT =
-  'id, numero, cliente_nombre, cliente_dir, cliente_dir_extra, estado, tipo, pais, tipo_iva, lineas, fecha_validez, documenso_signing_url, presupuesto_origen_id';
+  'id, numero, cliente_nombre, titulo, cliente_dir, cliente_dir_extra, estado, tipo, pais, tipo_iva, lineas, fecha_validez, documenso_signing_url, presupuesto_origen_id';
 
 export function FaltaFacturaFinal({
   facturas,
@@ -95,7 +96,8 @@ export function FaltaFacturaFinal({
         filas.map((f) => ({
           numero: f.p.numero ?? '—',
           cliente: f.p.cliente_nombre ?? '—',
-          direccion: direccionDe(f.p) || '—',
+          direccion: direccionDe(f.p),
+          obra: f.p.titulo ?? '',
           pais: paisCodigo(f.p),
           total: f.total,
           cobrado: f.cobrado,
@@ -122,6 +124,7 @@ export function FaltaFacturaFinal({
         { key: 'numero', label: 'Presupuesto' },
         { key: 'cliente', label: 'Cliente' },
         { key: 'direccion', label: 'Dirección' },
+        { key: 'obra', label: 'Obra' },
         { key: 'pais', label: 'País' },
         { key: 'total', label: 'Total con IVA' },
         { key: 'cobrado', label: 'Cobrado' },
@@ -131,6 +134,7 @@ export function FaltaFacturaFinal({
         numero: f.p.numero,
         cliente: f.p.cliente_nombre,
         direccion: direccionDe(f.p),
+        obra: f.p.titulo ?? '',
         pais: paisCodigo(f.p) === 'FR' ? 'Francia' : 'España',
         total: formatearPrecio(f.total),
         cobrado: formatearPrecio(f.cobrado),
@@ -173,7 +177,7 @@ export function FaltaFacturaFinal({
           <tr className="text-xs uppercase tracking-wide text-gray-400 text-left">
             <th className="px-4 py-2 font-medium">Presupuesto</th>
             <th className="px-4 py-2 font-medium">Cliente</th>
-            <th className="px-4 py-2 font-medium">Dirección</th>
+            <th className="px-4 py-2 font-medium">Obra</th>
             <th className="px-4 py-2 font-medium text-right">Total</th>
             <th className="px-4 py-2 font-medium text-right">Cobrado</th>
             <th className="px-4 py-2 font-medium text-right">Pendiente</th>
@@ -190,8 +194,11 @@ export function FaltaFacturaFinal({
                 {f.p.numero}
                 <span className="ml-1.5 text-xs text-gray-400">{paisCodigo(f.p)}</span>
               </td>
-              <td className="px-4 py-2 text-gray-600">{f.p.cliente_nombre}</td>
-              <td className="px-4 py-2 text-gray-500 text-xs">{direccionDe(f.p)}</td>
+              <td className="px-4 py-2 text-gray-600">
+                <div>{f.p.cliente_nombre}</div>
+                {direccionDe(f.p) && <div className="text-[11px] text-gray-400">{direccionDe(f.p)}</div>}
+              </td>
+              <td className="px-4 py-2 text-gray-600 whitespace-normal break-words max-w-[260px]">{f.p.titulo}</td>
               <td className="px-4 py-2 text-right tabular-nums">{formatearPrecio(f.total)}</td>
               <td className="px-4 py-2 text-right tabular-nums text-gray-600">{formatearPrecio(f.cobrado)}</td>
               <td className="px-4 py-2 text-right tabular-nums font-semibold">{formatearPrecio(f.pendiente)}</td>
