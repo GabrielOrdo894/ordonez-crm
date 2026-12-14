@@ -159,11 +159,11 @@ export async function generarPdfFaltaFacturaFinal(filas: FilaFaltaFinal[], idiom
       headStyles: { fillColor: colorRgb, textColor: 255, fontStyle: 'bold', fontSize: 7.2 },
       footStyles: { fillColor: suave, textColor: [30, 30, 30], fontStyle: 'bold' },
       columnStyles: {
-        0: { fontStyle: 'bold', cellWidth: 22, textColor: [30, 30, 30] },
-        1: { cellWidth: 42 },
+        0: { fontStyle: 'bold', cellWidth: 25, textColor: [30, 30, 30] },
+        1: { cellWidth: 40 },
         3: { halign: 'right', cellWidth: 21 },
         4: { halign: 'right', cellWidth: 20 },
-        5: { halign: 'right', cellWidth: 10 },
+        5: { halign: 'right', cellWidth: 12 },
         6: { halign: 'right', cellWidth: 22, fontStyle: 'bold', textColor: [30, 30, 30] },
       },
       didParseCell: (d) => {
