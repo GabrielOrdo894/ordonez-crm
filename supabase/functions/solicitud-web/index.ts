@@ -340,6 +340,10 @@ Deno.serve(async (req: Request) => {
   const descripcion = texto(body.descripcion, 2000);
   const pagina = texto(body.pagina, 300);
   const idioma = body.idioma === 'fr' ? 'fr' : 'es';
+  // Studio tiene páginas en alemán y ruso (2026-12-14). El CRM trabaja en es/fr, así que `idioma` sigue siendo es/fr
+  // y el idioma real del cliente se anota en el comentario y en el aviso interno.
+  const NOMBRE_IDIOMA: Record<string, string> = { es: 'Español', fr: 'Francés', eu: 'Euskera', de: 'Alemán', ru: 'Ruso' };
+  const idiomaReal = typeof body.idioma === 'string' && NOMBRE_IDIOMA[body.idioma] ? body.idioma : idioma;
   const version = texto(body.version, 40);
   // Página de contacto (test A/B, 2026-11-18): hueco de visita que el cliente prefiere, «AAAA-MM-DD HH:MM».
   const hueco = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(texto(body.hueco, 16)) ? texto(body.hueco, 16) : '';
@@ -392,6 +396,7 @@ Deno.serve(async (req: Request) => {
     sinMunicipioNiPlazo && !municipio ? '' : `Municipio: ${municipio || 'sin indicar'}`,
     sinMunicipioNiPlazo && !plazo ? '' : `Plazo: ${etiquetaPlazo[plazo] ?? 'sin indicar'}`,
     huecoTexto ? `Visita preferida: ${huecoTexto}` : '',
+    idiomaReal !== idioma ? `Idioma del cliente: ${NOMBRE_IDIOMA[idiomaReal]} (contestar en ese idioma)` : '',
   ].filter(Boolean).join('\n');
 
   const { data: fila, error } = await supabase
@@ -461,7 +466,7 @@ Deno.serve(async (req: Request) => {
     const urgente = plazo === 'urgente' || plazo === 'urgent';
     const filas = [
       ['Trabajo', tipo], ['Municipio', municipio], ['Plazo', etiquetaPlazo[plazo] ?? ''], ['Nombre', nombre],
-      ['Teléfono', telefono], ['Email', email], ['Idioma', idioma === 'fr' ? 'Francés' : 'Español'], ['Página', pagina], ['Plantilla', version], ['Visita preferida', huecoTexto],
+      ['Teléfono', telefono], ['Email', email], ['Idioma', NOMBRE_IDIOMA[idiomaReal]], ['Página', pagina], ['Plantilla', version], ['Visita preferida', huecoTexto],
       ['Dirección', [direccion, direccionExtra].filter(Boolean).join(' — ')], ...lineasVisita.map((l) => ['Visita', l]),
     ].filter(([, v]) => v).map(([k, v]) => `<tr><td style="padding:4px 12px 4px 0;color:#666">${k}</td><td style="padding:4px 0"><b>${esc(v)}</b></td></tr>`).join('');
     await enviarAviso(

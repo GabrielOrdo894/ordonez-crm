@@ -1648,3 +1648,7 @@ devolvía 403 `rateLimitExceeded` (6 000 unidades por minuto y usuario) porque u
 consultas en menos de un minuto. `gmailFetch` lleva ahora la cuenta de unidades del último minuto (límite propio
 5 500) y reintenta si Google corta. Como Supabase para la función a los ~150 s, cada paso que se queda sin tiempo
 (`SinTiempo`) se deja para la siguiente pasada y no se anota como error. Comprobado en vivo: pasada completa en ~97 s.
+
+## 2026-12-14 — solicitud-web: idioma real del cliente (Studio en alemán y ruso)
+
+ordonezstudio.com tiene páginas en fr, de y ru y su formulario envía `idioma` con el lang de la página. `solicitudes.idioma` sigue siendo es/fr (el CRM solo trabaja en esos dos), pero si el cliente escribe desde una página en alemán, ruso o euskera se añade al comentario «Idioma del cliente: … (contestar en ese idioma)» y el aviso interno muestra ese idioma.
