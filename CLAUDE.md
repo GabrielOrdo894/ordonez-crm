@@ -525,6 +525,10 @@ branching, que es de pago, ni gestión de cuenta). Úsalo en lugar del navegador
 - Las tareas diarias del CRM (agenda Ricardo 07:00, recordatorios, avisos fiscales, urgentes, reseñas, pagos) las
   lanzan timers del VPS a hora de París. Los jobs equivalentes de pg_cron están en pausa (`active=false`):
   NO reactivarlos (llegarían duplicados). Ver `supabase/migrations/20261214230000_crons_hora_paris_desde_vps.sql`.
+- Seguimiento de presupuestos (15/12/2026): el VPS llama a las 08:30 a `preparar_seguimiento_presupuestos()`, que
+  deja borradores de recordatorio (3/10/25 días, máx. 3, plantillas es/fr) en `mensaje_seguimiento_generado` y
+  `presupuesto_seguimiento_toques`; nunca envía. Respeta `seguimiento_concluido` y `seguimiento_no_insistir`. Los
+  días están también en `src/modules/solicitudes/seguimiento.ts`: si cambian, cambiar los dos sitios.
 - Copia nocturna cifrada de la base del CRM en el VPS (03:30) y copia diaria en el portátil
   (`Documentos\VPS-copias\copias`). Si cambias la contraseña de la base de datos, actualízala en el VPS con
   `poner-supabase`, o la copia fallará (Healthchecks avisa por correo).
