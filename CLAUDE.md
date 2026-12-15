@@ -505,3 +505,27 @@ los casos reales de cada una están en `docs/historial-decisiones.md` (1.000+ l�
 - El asistente web de ordonezrenov.com es el fragmento WPCode 9257; sus eventos llegan a `asistente_eventos`.
 - Avisos de integraciones caídas (Gmail, Calendar, Maps, servidor de firmas): los anota `automatizaciones-crm`
   cada 30 min y los muestran la campana y `alerta-diaria`.
+
+## Herramientas y automatizaciones fuera del código (actualizado 15/12/2026)
+
+**Conector oficial de Supabase (`supabase-crm`).** Claude tiene el MCP oficial de Supabase conectado SOLO a este
+proyecto (`mhbicdrquinlwhasrvgo`), con base de datos, Edge Functions, registros/avisos y documentación (sin
+branching, que es de pago, ni gestión de cuenta). Úsalo en lugar del navegador o del VPS para: consultar tablas
+(`list_tables`, `execute_sql`), ver errores (`get_logs`/`get_issues`, `get_advisors`) y desplegar funciones
+(`deploy_edge_function`). Reglas:
+- Antes de cualquier cambio de esquema: migración en `supabase/migrations/` (con commit) y `apply_migration`; nunca DDL suelto.
+- Antes de INSERT/UPDATE/DELETE sobre datos de negocio o contabilidad (facturas, asientos, pagos, IVA…), pedir
+  confirmación a Gabriel diciendo qué filas cambian. Las consultas de solo lectura no necesitan permiso.
+- Desplegar una Edge Function solo desde el código del repo ya guardado, y comprobar después sus logs.
+
+**El VPS (ver `C:\Users\gabri\.claude\rules\vps-y-automatizaciones.md`).**
+- Las tareas diarias del CRM (agenda Ricardo 07:00, recordatorios, avisos fiscales, urgentes, reseñas, pagos) las
+  lanzan timers del VPS a hora de París. Los jobs equivalentes de pg_cron están en pausa (`active=false`):
+  NO reactivarlos (llegarían duplicados). Ver `supabase/migrations/20261214230000_crons_hora_paris_desde_vps.sql`.
+- Copia nocturna cifrada de la base del CRM en el VPS (03:30) y copia diaria en el portátil
+  (`Documentos\VPS-copias\copias`). Si cambias la contraseña de la base de datos, actualízala en el VPS con
+  `poner-supabase`, o la copia fallará (Healthchecks avisa por correo).
+- Informe SEO semanal y vigilante diario de todas las webs en el VPS (`/opt/seo/LEEME.txt`); la tabla
+  `seo_posiciones` es el histórico antiguo de DataForSEO (sin saldo: no reactivar seguimiento de pago).
+- Las webs filiales estáticas (`negocio/equipo-marketing/webs-filiales/`) llevan GoatCounter y su clave IndexNow
+  en `sitio/` (no borrar ese .txt). `negocio/` está fuera de git a propósito.
