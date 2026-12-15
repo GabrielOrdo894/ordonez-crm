@@ -22,6 +22,7 @@ import { enviarPresupuestoAFirmar, descargarDocumentoFirmado } from '../../../li
 import { conAvisoDescarga } from '../../../lib/conAvisoDescarga';
 import { mensajeError } from '../../../lib/mensajeError';
 import { cargarEntidad, cargarConfigCompleta, FOTO_PORTADA_DEFECTO } from '../../../lib/pdfEmpresa';
+import { cuentaGuardadaValida, entidadConCuenta } from '../../../lib/coherenciaPais';
 import { renderizarTC } from '../../../lib/terminos';
 import { useAuth } from '../../../hooks/useAuth';
 import { useToast } from '../../../hooks/useToast';
@@ -984,20 +985,16 @@ export function PresupuestoForm({
   });
 
   const entidadConBanco = useMemo(
-    () => ({
-      ...(entidadInfo?.entidad ?? {}),
-      nombre_titular: form.banco_titular || entidadInfo?.entidad?.nombre_titular || '',
-      banco: form.banco_nombre || entidadInfo?.entidad?.banco || '',
-      iban: form.banco_iban || entidadInfo?.entidad?.iban || '',
-      bic: form.banco_bic || entidadInfo?.entidad?.bic || '',
-    }),
-    [entidadInfo, form.banco_titular, form.banco_nombre, form.banco_iban, form.banco_bic],
+    () => entidadConCuenta(entidadInfo?.entidad, form),
+    [entidadInfo, form],
   );
 
+  // Rellena la cuenta del país si está vacía o si la guardada es de otro país (coherenciaPais.ts).
   useEffect(() => {
     if (!entidadInfo) return;
     setForm((f) => {
-      if (f.banco_titular || f.banco_nombre || f.banco_iban || f.banco_bic) return f;
+      const tieneCuenta = f.banco_titular || f.banco_nombre || f.banco_iban || f.banco_bic;
+      if (tieneCuenta && cuentaGuardadaValida(f)) return f;
       const e = entidadInfo.entidad;
       if (!e.nombre_titular && !e.banco && !e.iban && !e.bic) return f;
       return {

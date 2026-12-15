@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { cargarEntidad, cargarConfigCompleta } from '../../../lib/pdfEmpresa';
+import { entidadConCuenta } from '../../../lib/coherenciaPais';
 import { renderizarTC } from '../../../lib/terminos';
 import { mencionIvaReducida } from '../iva';
 import { claseColorEstado } from '../estadoColor';
@@ -36,13 +37,7 @@ export function PresupuestoPreview({ presupuesto }: { presupuesto: Presupuesto }
     queryFn: cargarConfigCompleta,
   });
 
-  const entidadConBanco = {
-    ...(entidadInfo?.entidad ?? {}),
-    nombre_titular: presupuesto.banco_titular || entidadInfo?.entidad?.nombre_titular || '',
-    banco: presupuesto.banco_nombre || entidadInfo?.entidad?.banco || '',
-    iban: presupuesto.banco_iban || entidadInfo?.entidad?.iban || '',
-    bic: presupuesto.banco_bic || entidadInfo?.entidad?.bic || '',
-  };
+  const entidadConBanco = entidadConCuenta(entidadInfo?.entidad, presupuesto);
 
   const configPlantilla = configPlantillaDesde(
     (config?.datos as { plantilla_documento?: unknown })?.plantilla_documento,

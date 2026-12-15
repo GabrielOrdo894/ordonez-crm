@@ -68,4 +68,9 @@ Presenta a Gabriel, en este orden:
 
 - Nunca envíes sin aprobación explícita de Gabriel en esta conversación.
 - Nunca cambies cifras del presupuesto: si detectas una incoherencia entre el PDF y Supabase, para y avisa.
+- **Comprobación de país antes de redactar (2026-12-15)**: consulta
+  `select * from presupuestos_incoherencias where id = '<id>'`. Si devuelve algo (obra en otro país que
+  el presupuesto, cuenta bancaria del otro país, documento en francés con entidad española…), **para y
+  avísalo a Gabriel al principio de tu respuesta**, antes del mensaje. El idioma solo no es un error: un
+  cliente español con obra en Francia lleva presupuesto de Francia en español.
 - Tras aprobar el envío, recuerda a Gabriel actualizar el estado a `enviado` en el CRM (o hazlo tú solo si él te lo pide expresamente).

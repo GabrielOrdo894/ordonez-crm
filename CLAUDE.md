@@ -440,6 +440,9 @@ los casos reales de cada una están en `docs/historial-decisiones.md` (1.000+ l�
   hasta confirmarse. `validarGasto()` se aplica a todo gasto que acaba `pagado`. Justificantes en el bucket
   privado `justificantes`, nunca en base64.
 - IVA de España en documentos de cliente: siempre 21 %.
+- País del presupuesto = país de la dirección de la obra (no el idioma: hay españoles con obra en Francia). La
+  cuenta bancaria es siempre la del país (`coherenciaPais.ts`, trigger `presupuestos_banco_segun_pais`); antes de
+  enviar un presupuesto, consultar la vista `presupuestos_incoherencias` y avisar a Gabriel de lo que salga.
 - Conciliación bancaria: los enlaces viven en `movimientos_banco_enlaces`; solo se concilia sola una coincidencia
   única y exacta con documentos que ya existen. La sincronización con open-banking.io está preparada, sin activar.
 

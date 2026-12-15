@@ -101,6 +101,13 @@ Gabriel te entregará la información en bruto de cada obra: formularios, captur
 - **Estructura por línea**: Designación (nombre corto), Referencia (del catálogo interno; "—" si no existe), Descripción (detalle, materiales, medidas), Precio.
 - **Servicios implícitos** (retirada de escombros, protecciones, pequeño material): integrados en la descripción de la línea principal, nunca como filas separadas.
 - **Limpieza final de obra**: siempre como fila fija con precio "Inclus" / "Incluida".
+- **País y cuenta bancaria (2026-12-15)**: el `pais` del presupuesto es el de la **dirección de la obra**
+  (la de la visita), nunca el idioma ni el teléfono del cliente: un español que vive en Francia lleva
+  presupuesto de Francia (EURL, TVA francesa) aunque esté en español. Deja **siempre en NULL**
+  `banco_titular`, `banco_nombre`, `banco_iban` y `banco_bic`: el PDF pone la cuenta de la entidad del
+  país. Nunca copies los datos bancarios de otro presupuesto (así salió P-2026-0115 con la cuenta
+  española). Tras insertar, consulta `select * from presupuestos_incoherencias where id = '<id>'` y, si
+  devuelve algo, díselo a Gabriel en tu respuesta.
 - **Dos campos de nota distintos, no los confundas**:
   - `nota` — se imprime tal cual en el PDF oficial que recibe el cliente (sección "Nota"/"Note",
     bajo el resumen de pago). Úsalo solo para aclarar algo que el cliente necesita entender (un

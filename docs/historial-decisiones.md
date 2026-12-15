@@ -1690,3 +1690,25 @@ KPIs → gráfico con pregunta, cifra grande y «qué hacer» → la herramienta
   primera vez sigue `prefers-color-scheme`. Animaciones `fisc-*` apagadas con `prefers-reduced-motion`.
 - Sin migraciones. Verificado con test, lint, tsc y build, y en navegador con datos reales sembrados en una vista
   previa local sin sesión (no hay contraseña en local); falta probarlo con sesión.
+
+## 2026-12-15 — País de la obra y cuenta bancaria de los presupuestos
+
+- **Caso**: P-2026-0115 (Rouquette, obra en Guéthary, Francia, en francés) salió con la cuenta personal española
+  de Ricardo (Abanca …2845). Causa: P-0113/0114/0115 se crearon el 21/11 por SQL en menos de un minuto y el alta
+  copió los datos bancarios de un presupuesto de España; nada lo comprobaba (el formulario sí vacía la cuenta al
+  cambiar de país desde el 17/09). La clienta ya pagó; P-0115 se deja como está.
+- **Regla**: el país del presupuesto es el de la **dirección de la obra** (visita / `cliente_dir`), no el idioma
+  ni el teléfono: un español que vive en Francia lleva presupuesto de Francia en español y no es irregular.
+- **`src/lib/coherenciaPais.ts`** (con test): `paisDeIban`, `paisDeDireccion` (país/provincia, CP 64/40 FR y
+  20/31/48 ES, municipios de la zona), `entidadConCuenta` (la cuenta guardada solo vale si es del país del
+  presupuesto; si no, la de la entidad) y `verificarCoherenciaPais` (obra en otro país, visita en otro país,
+  cuenta del otro país, documento en francés con entidad española). Lo usan `generarPdfPresupuesto` (PDF,
+  email, Documenso, WhatsApp), `PresupuestoPreview`, `PresupuestoForm` (sustituye la cuenta del otro país) y la
+  ficha `DocumentoDetalleInline` (aviso arriba y confirmación antes de «Preparar email» y «Obtener enlace de
+  firma» si hay un error).
+- **Base de datos** (migración `20261215185315_presupuestos_coherencia_pais`): `pais_de_iban`,
+  `pais_de_direccion`, trigger de protección `presupuestos_banco_segun_pais` (vacía `banco_*` si el IBAN es del
+  otro país, también en altas por SQL) y vista `presupuestos_incoherencias` (presupuestos vivos no rechazados).
+  Espejo de la lógica TS: si cambias una, cambia la otra. Al aplicarla solo salió P-0115.
+- **Agentes**: `creador-presupuestos` deja `banco_*` en NULL y consulta la vista tras insertar;
+  `envio-presupuestos` la consulta antes de redactar y avisa primero.

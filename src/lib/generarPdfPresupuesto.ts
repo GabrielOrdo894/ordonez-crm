@@ -37,6 +37,7 @@ import {
   formatearRangoPrecio,
 } from '../modules/finanzas/lineas';
 import { direccionEnDosLineas } from './direcciones';
+import { entidadConCuenta } from './coherenciaPais';
 import { registrarFuentePoppins, FUENTE_PDF } from './fuentePdf';
 import type { Presupuesto } from '../modules/finanzas/presupuestos/types';
 
@@ -246,13 +247,8 @@ export async function construirPdfPresupuesto(
   // (un presupuesto en español para un cliente francés sigue mostrando SIRET, no CIF).
   const labelCif = pais === 'Francia' ? 'SIRET' : 'NIF';
   const { entidad: entidadBase, logoUrl } = await cargarEntidad(pais);
-  const entidad = {
-    ...entidadBase,
-    nombre_titular: p.banco_titular || entidadBase.nombre_titular,
-    banco: p.banco_nombre || entidadBase.banco,
-    iban: p.banco_iban || entidadBase.iban,
-    bic: p.banco_bic || entidadBase.bic,
-  };
+  // Cuenta del país del presupuesto; una cuenta guardada de otro país se ignora (coherenciaPais.ts).
+  const entidad = entidadConCuenta(entidadBase, p);
   const config = await cargarConfigCompleta();
   const configPlantilla = configPlantillaDesde(
     (config?.datos as { plantilla_documento?: unknown })?.plantilla_documento,

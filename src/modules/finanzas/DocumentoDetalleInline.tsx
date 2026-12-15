@@ -17,6 +17,7 @@ import { prepararEmailDocumento } from '../../lib/prepararEmail';
 import { congelarTerminosCondiciones } from '../../lib/terminos';
 import { supabase } from '../../lib/supabase';
 import { camposContactoFaltantes } from '../../lib/datosContacto';
+import { verificarCoherenciaPais } from '../../lib/coherenciaPais';
 import { useAuth } from '../../hooks/useAuth';
 import { useToast } from '../../hooks/useToast';
 import { useConfirmar } from '../../hooks/useConfirm';
@@ -391,6 +392,25 @@ export function DocumentoDetalleInline({
   });
 
   const clientes = useMemo(() => agruparClientes(visitas ?? []), [visitas]);
+
+  // País de la obra vs país, idioma y cuenta del presupuesto (coherenciaPais.ts, 2026-12-15).
+  const avisosPais = useMemo(() => {
+    if (!presupuesto) return [];
+    const visita = (visitas ?? []).find((v) => v.id === presupuesto.visita_id) ?? null;
+    return verificarCoherenciaPais(presupuesto, visita);
+  }, [presupuesto, visitas]);
+
+  /** Antes de mandar algo al cliente: si el país no cuadra, pregunta. */
+  const confirmarPaisCoherente = async () => {
+    const errores = avisosPais.filter((a) => a.gravedad === 'error');
+    if (errores.length === 0) return true;
+    return confirmar({
+      titulo: 'El país de este presupuesto no cuadra',
+      mensaje: `${errores.map((a) => `• ${a.texto}`).join('\n')}\n\n¿Seguir de todos modos?`,
+      textoConfirmar: 'Seguir',
+      peligroso: true,
+    });
+  };
   const cliente = useMemo(() => {
     if (!doc?.cliente_tel) return null;
     const tel = normalizarTelefono(doc.cliente_tel);
@@ -628,10 +648,11 @@ export function DocumentoDetalleInline({
     onError: (error) => toast.error(error.message),
   });
 
-  const handleObtenerFirma = () => {
+  const handleObtenerFirma = async () => {
     if (presupuesto?.documenso_signing_url) {
       setLinkDocumensoModal(presupuesto.documenso_signing_url);
     } else {
+      if (!(await confirmarPaisCoherente())) return;
       enviarDocumensoMutation.mutate(false);
     }
   };
@@ -678,6 +699,7 @@ export function DocumentoDetalleInline({
   const handlePrepararEmail = async () => {
     const email = (tipo === 'presupuesto' ? presupuesto?.cliente_email : factura?.cliente_email)?.trim();
     if (!email) return toast.error('El cliente no tiene email en el CRM: añádelo antes de preparar el correo.');
+    if (tipo === 'presupuesto' && !(await confirmarPaisCoherente())) return;
     setPreparandoEmail(true);
     try {
       const r =
@@ -888,6 +910,22 @@ export function DocumentoDetalleInline({
                 );
               })}
             </div>
+          </section>
+        )}
+        {avisosPais.length > 0 && (
+          <section
+            className={`border rounded-sm p-3.5 mb-3 ${avisosPais.some((a) => a.gravedad === 'error') ? 'bg-red-50 border-red-200' : 'bg-amber-50/60 border-amber-200'}`}
+          >
+            <p className="text-xs uppercase tracking-wide text-gray-700 flex items-center gap-1.5 mb-1.5">
+              <AlertTriangle size={13} className="shrink-0" /> País del presupuesto · {presupuesto.pais ?? 'España'}
+            </p>
+            <ul className="space-y-1">
+              {avisosPais.map((a) => (
+                <li key={a.codigo} className="text-sm text-gray-800">
+                  {a.texto}
+                </li>
+              ))}
+            </ul>
           </section>
         )}
         <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 mb-4">
