@@ -4,10 +4,11 @@ import { Table } from '../../components/ui/Table';
 import { Badge } from '../../components/ui/Badge';
 import { KpiRow } from '../../components/ui/Kpi';
 import { diasEntreIso, hoyLocalIso, isoLocal } from '../../lib/fechas';
-import { fechaEnvioPresupuesto, recordatorioQueToca, type DiasRecordatorio } from './seguimiento';
+import { fechaEnvioPresupuesto, recordatorioQueToca, respondioTrasEnvio, type DiasRecordatorio } from './seguimiento';
 
 // Pestaña «Seguimiento» (2026-12-10): presupuestos enviados (Pendiente), no orientativos y sin
-// eliminar, con los días desde el envío y el recordatorio que toca (3 o 7 días). Al abrir una fila
+// eliminar, con los días desde el envío y el recordatorio que toca (3, 10 o 25 días; los marcados
+// «no insistir» no salen). Al abrir una fila
 // se ve la ficha de seguimiento (SolicitudDetalle tipo 'seguimiento'), donde la IA solo redacta el
 // borrador: el CRM no envía nada.
 
@@ -39,6 +40,7 @@ export function SeguimientoPanel({ onAbrir }: { onAbrir: (id: string, envioIso: 
         .neq('tipo', 'orientativo')
         .is('eliminado_en', null)
         .eq('seguimiento_concluido', false)
+        .eq('seguimiento_no_insistir', false)
         .order('fecha_emision', { ascending: true });
       if (error) throw error;
       const ids = (presupuestos ?? []).map((p) => p.id);
@@ -66,12 +68,12 @@ export function SeguimientoPanel({ onAbrir }: { onAbrir: (id: string, envioIso: 
       ...p,
       envio,
       dias: envio ? diasEntreIso(envio, hoy) : null,
-      toca: p.ultima_respuesta_cliente_fecha ? null : recordatorioQueToca(envio, hoy, ultimoRecordatorio),
+      toca: respondioTrasEnvio(p.ultima_respuesta_cliente_fecha, envio) ? null : recordatorioQueToca(envio, hoy, ultimoRecordatorio),
       ultimoRecordatorio,
     };
   });
-  const sinRespuesta = filas.filter((f) => !f.ultima_respuesta_cliente_fecha);
-  const conRespuesta = filas.filter((f) => !!f.ultima_respuesta_cliente_fecha);
+  const sinRespuesta = filas.filter((f) => !respondioTrasEnvio(f.ultima_respuesta_cliente_fecha, f.envio));
+  const conRespuesta = filas.filter((f) => respondioTrasEnvio(f.ultima_respuesta_cliente_fecha, f.envio));
   const tocaHoy = sinRespuesta.filter((f) => f.toca !== null).length;
 
   const columnas = [
@@ -93,8 +95,9 @@ export function SeguimientoPanel({ onAbrir }: { onAbrir: (id: string, envioIso: 
         ]}
       />
       <p className="text-xs text-gray-400 mb-2">
-        Presupuestos enviados (Pendiente, sin orientativos) que el cliente no ha contestado. A los 3 y a los 7 días toca un
-        recordatorio: abre la fila y genera el borrador con la IA para copiarlo. El CRM no envía nada.
+        Presupuestos enviados (Pendiente, sin orientativos) que el cliente no ha contestado. A los 3, 10 y 25 días toca un
+        recordatorio: cada mañana a las 8:30 se deja el borrador preparado en la ficha (o puedes generarlo con la IA) para
+        copiarlo y enviarlo tú. El CRM no envía nada.
       </p>
       <div className="bg-surface border border-gray-200 rounded-sm overflow-hidden mb-6">
         <Table

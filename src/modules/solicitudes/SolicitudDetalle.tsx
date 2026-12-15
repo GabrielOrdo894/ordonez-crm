@@ -27,7 +27,7 @@ import {
 } from './types';
 import { DuplicadosAviso } from './DuplicadosAviso';
 import { PlantillasRespuesta } from './PlantillasRespuesta';
-import { recordatorioQueToca } from './seguimiento';
+import { recordatorioQueToca, respondioTrasEnvio } from './seguimiento';
 import { hoyLocalIso, isoLocal } from '../../lib/fechas';
 
 // Inverso de fuenteDesdeContacto() (funnelTracking.ts): canal de la solicitud → «Origen del contacto» de la visita.
@@ -101,7 +101,7 @@ export function SolicitudDetalle({ tipo, id, onClose, envioIso, onAbrirSolicitud
       const { data, error } = await supabase
         .from('presupuestos')
         .select(
-          'id, numero, cliente_nombre, cliente_email, idioma, ultima_respuesta_cliente_resumen, ultima_respuesta_cliente_fecha, ultima_respuesta_revisada, mensaje_seguimiento_generado, mensaje_seguimiento_enviado, mensaje_seguimiento_enviado_en, seguimiento_concluido, estado, conversacion',
+          'id, numero, cliente_nombre, cliente_email, idioma, ultima_respuesta_cliente_resumen, ultima_respuesta_cliente_fecha, ultima_respuesta_revisada, mensaje_seguimiento_generado, mensaje_seguimiento_enviado, mensaje_seguimiento_enviado_en, seguimiento_concluido, seguimiento_no_insistir, estado, conversacion',
         )
         .eq('id', id)
         .single();
@@ -205,7 +205,7 @@ export function SolicitudDetalle({ tipo, id, onClose, envioIso, onAbrirSolicitud
   // Recordatorio que toca en un presupuesto enviado sin respuesta (null si no toca o si el cliente
   // ya respondió). La IA solo redacta el borrador; el CRM no envía nada.
   const recordatorio =
-    tipo === 'seguimiento' && presupuesto && !presupuesto.ultima_respuesta_cliente_fecha
+    tipo === 'seguimiento' && presupuesto && !presupuesto.seguimiento_no_insistir && !respondioTrasEnvio(presupuesto.ultima_respuesta_cliente_fecha, envioIso ?? null)
       ? recordatorioQueToca(
           envioIso ?? null,
           hoyLocalIso(),
@@ -216,7 +216,8 @@ export function SolicitudDetalle({ tipo, id, onClose, envioIso, onAbrirSolicitud
   const generarMutation = useMutation({
     mutationFn: async () => {
       const { data, error } = await supabase.functions.invoke('generar-mensaje-ia', {
-        body: { tipo, id, modelo, ...(recordatorio ? { recordatorio_dias: recordatorio } : {}) },
+        // generar-mensaje-ia solo distingue el primer recordatorio (3) de los siguientes (7).
+        body: { tipo, id, modelo, ...(recordatorio ? { recordatorio_dias: recordatorio === 3 ? 3 : 7 } : {}) },
       });
       if (error) {
         // supabase-js deja error.message genérico ("Edge Function returned a non-2xx status
@@ -357,6 +358,19 @@ export function SolicitudDetalle({ tipo, id, onClose, envioIso, onAbrirSolicitud
     onSuccess: (_data, concluido) => {
       invalidarListas();
       toast.success(concluido ? 'Conversación dada por concluida' : 'Vuelto a "Nueva" / no leído');
+    },
+    onError: (error) => toast.error(error.message),
+  });
+
+  // «No insistir»: el seguimiento automático de las 8:30 deja de preparar recordatorios.
+  const noInsistirMutation = useMutation({
+    mutationFn: async (valor: boolean) => {
+      const { error } = await supabase.from('presupuestos').update({ seguimiento_no_insistir: valor }).eq('id', id);
+      if (error) throw error;
+    },
+    onSuccess: (_data, valor) => {
+      invalidarListas();
+      toast.success(valor ? 'No se prepararán más recordatorios' : 'Recordatorios reactivados');
     },
     onError: (error) => toast.error(error.message),
   });
@@ -781,6 +795,13 @@ export function SolicitudDetalle({ tipo, id, onClose, envioIso, onAbrirSolicitud
                 Cierre definitivo — deja de vigilarse por email (presupuesto definitivo, ajustes, facturas van aparte),
                 independiente de si el presupuesto en sí queda Pendiente, Aceptado o Rechazado.
               </span>
+              <Button
+                variant="secondary"
+                onClick={() => noInsistirMutation.mutate(!presupuesto.seguimiento_no_insistir)}
+                disabled={noInsistirMutation.isPending}
+              >
+                {presupuesto.seguimiento_no_insistir ? 'Volver a preparar recordatorios' : 'No insistir (sin más recordatorios)'}
+              </Button>
             </div>
           )}
         </div>

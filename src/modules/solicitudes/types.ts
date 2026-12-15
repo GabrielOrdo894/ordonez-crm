@@ -128,6 +128,7 @@ export type PresupuestoConRespuesta = {
   // Aceptado/Rechazado" y sí afecta al embudo). Se usa para dar por concluidas negociaciones ya
   // cerradas con un último mensaje, aunque el presupuesto siga técnicamente Pendiente/Rechazado.
   seguimiento_concluido: boolean;
+  seguimiento_no_insistir?: boolean;
 };
 
 // El seguimiento no tiene una columna "estado" propia — se deriva de las columnas existentes,
