@@ -380,7 +380,7 @@ los casos reales de cada una están en `docs/historial-decisiones.md` (1.000+ l�
 
 - `.env` nunca va a Git. Repo privado en GitHub con CI (build + test + lint en cada push a `main`). Las carpetas de
   `negocio/` son datos de clientes y están fuera del repo a propósito.
-- Despliegue: Hostinger, en `ordonezrenov.com/crm/` (nunca `hosting_deploy`, pisaría el WordPress de la raíz).
+- Despliegue: Hostinger, en `ordonezrenov.com/crm/` (nunca `hosting_deploy`: pisaría la web estática de la raíz y sus artículos programados).
 - La interfaz es siempre en español; los documentos financieros y planes de obra van en el idioma del documento.
   PDFs: A4, márgenes 15 mm, Helvetica, portada → contenido → T&C.
 - Sin control de acceso por rol: cualquier miembro del equipo tiene acceso completo.
