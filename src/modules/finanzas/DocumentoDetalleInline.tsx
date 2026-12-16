@@ -60,7 +60,10 @@ import { calcularTotales, formatearPrecio } from './lineas';
 import { RegistroPresupuesto, useRegistroPresupuesto } from './presupuestos/RegistroPresupuesto';
 import { VersionesPresupuesto, useVersionesPresupuesto } from './presupuestos/VersionesPresupuesto';
 import { presupuestoConVersion } from './presupuestos/versiones';
-import { invalidarPresupuesto, marcarVersionEnCursoAceptada } from './presupuestos/versionesAcciones';
+import {
+  invalidarPresupuesto,
+  marcarVersionEnCursoAceptada,
+} from './presupuestos/versionesAcciones';
 import type { VersionPresupuesto } from './presupuestos/types';
 import { FacturaPreview } from './facturas/FacturaPreview';
 import { FacturaForm } from './facturas/FacturaForm';
@@ -697,8 +700,13 @@ export function DocumentoDetalleInline({
   // «Preparar email» (2026-12-10): borrador en Gmail con el PDF adjunto; nunca envía nada.
   const [preparandoEmail, setPreparandoEmail] = useState(false);
   const handlePrepararEmail = async () => {
-    const email = (tipo === 'presupuesto' ? presupuesto?.cliente_email : factura?.cliente_email)?.trim();
-    if (!email) return toast.error('El cliente no tiene email en el CRM: añádelo antes de preparar el correo.');
+    const email = (
+      tipo === 'presupuesto' ? presupuesto?.cliente_email : factura?.cliente_email
+    )?.trim();
+    if (!email)
+      return toast.error(
+        'El cliente no tiene email en el CRM: añádelo antes de preparar el correo.',
+      );
     if (tipo === 'presupuesto' && !(await confirmarPaisCoherente())) return;
     setPreparandoEmail(true);
     try {
@@ -709,7 +717,8 @@ export function DocumentoDetalleInline({
       toast.success(
         `Borrador creado en Gmail para ${r.email}${r.avisoCuenta ? ' (con aviso de cambio de cuenta bancaria)' : ''}. Revísalo y envíalo desde Gmail.`,
       );
-      if (r.avisos.length) toast.warning(`Borrador creado, pero no se registró todo: ${r.avisos.join(' · ')}`);
+      if (r.avisos.length)
+        toast.warning(`Borrador creado, pero no se registró todo: ${r.avisos.join(' · ')}`);
       queryClient.invalidateQueries({ queryKey: ['documento_eventos', tipo, id] });
       queryClient.invalidateQueries({ queryKey: ['notas_cliente'] });
       queryClient.invalidateQueries({ queryKey: ['funnel_eventos'] });
@@ -854,7 +863,6 @@ export function DocumentoDetalleInline({
     );
   }
 
-
   // Cabecera de obra de la ficha de presupuesto (diseño elegido por Gabriel el 2026-12-11, propuesta 8):
   // plan de pago arriba del todo y cuatro tarjetas (estado y firma, dinero, siguiente paso, cliente).
   const cabeceraObra = () => {
@@ -878,7 +886,10 @@ export function DocumentoDetalleInline({
         {plazos.length > 0 && (
           <section className="bg-surface border border-gray-200 rounded-sm p-3.5 mb-3">
             <p className={`${etiqueta} mb-2`}>Plan de pago</p>
-            <div className="grid gap-2.5" style={{ gridTemplateColumns: `repeat(auto-fit, minmax(200px, 1fr))` }}>
+            <div
+              className="grid gap-2.5"
+              style={{ gridTemplateColumns: `repeat(auto-fit, minmax(200px, 1fr))` }}
+            >
               {plazos.map((e) => {
                 const primerPendiente = plazos.find((x) => !x.factura)?.indice === e.indice;
                 return (
@@ -888,7 +899,9 @@ export function DocumentoDetalleInline({
                   >
                     <div className="min-w-0">
                       <p className="font-medium text-gray-800 truncate">{e.plazo.concepto}</p>
-                      <p className={`text-xs ${e.factura ? 'text-brand' : e.vencido ? 'text-amber-700' : 'text-gray-400'}`}>
+                      <p
+                        className={`text-xs ${e.factura ? 'text-brand' : e.vencido ? 'text-amber-700' : 'text-gray-400'}`}
+                      >
                         {e.factura
                           ? `Facturado · ${e.factura.numero ?? ''}`
                           : e.plazo.fecha_prevista
@@ -899,9 +912,15 @@ export function DocumentoDetalleInline({
                       </p>
                     </div>
                     <div className="flex flex-col items-end gap-1 shrink-0">
-                      <span className="text-sm font-medium text-gray-900 tabular-nums">{formatearPrecio(e.plazo.importe)}</span>
+                      <span className="text-sm font-medium text-gray-900 tabular-nums">
+                        {formatearPrecio(e.plazo.importe)}
+                      </span>
                       {!e.factura && !e.esUltimo && primerPendiente && (
-                        <Button size="sm" variant="secondary" onClick={() => abrirAcompte(e.indice)}>
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          onClick={() => abrirAcompte(e.indice)}
+                        >
                           Facturar
                         </Button>
                       )}
@@ -917,7 +936,8 @@ export function DocumentoDetalleInline({
             className={`border rounded-sm p-3.5 mb-3 ${avisosPais.some((a) => a.gravedad === 'error') ? 'bg-red-50 border-red-200' : 'bg-amber-50/60 border-amber-200'}`}
           >
             <p className="text-xs uppercase tracking-wide text-gray-700 flex items-center gap-1.5 mb-1.5">
-              <AlertTriangle size={13} className="shrink-0" /> País del presupuesto · {presupuesto.pais ?? 'España'}
+              <AlertTriangle size={13} className="shrink-0" /> País del presupuesto ·{' '}
+              {presupuesto.pais ?? 'España'}
             </p>
             <ul className="space-y-1">
               {avisosPais.map((a) => (
@@ -933,33 +953,53 @@ export function DocumentoDetalleInline({
             <p className={etiqueta}>Estado y firma</p>
             <p className="text-sm font-semibold text-gray-900 mt-1">
               {presupuesto.estado}
-              {eventoFirma ? ` · firmado el ${fechaCorta(eventoFirma.created_at.slice(0, 10))}` : ''}
+              {eventoFirma
+                ? ` · firmado el ${fechaCorta(eventoFirma.created_at.slice(0, 10))}`
+                : ''}
             </p>
             <p className="text-xs text-gray-500">
-              {presupuesto.firmado ? 'Firma electrónica (Documenso)' : `Válido hasta el ${fechaCorta(presupuesto.fecha_validez)}`}
+              {presupuesto.firmado
+                ? 'Firma electrónica (Documenso)'
+                : `Válido hasta el ${fechaCorta(presupuesto.fecha_validez)}`}
             </p>
           </div>
           <div className={tarjeta}>
             <p className={etiqueta}>Dinero</p>
             <p className="text-lg font-semibold text-gray-900 mt-0.5 tabular-nums">
-              {formatearPrecio(cobrado)} <span className="text-xs font-normal text-gray-500">de {formatearPrecio(total)}</span>
+              {formatearPrecio(cobrado)}{' '}
+              <span className="text-xs font-normal text-gray-500">de {formatearPrecio(total)}</span>
             </p>
             <div className="h-1.5 bg-gray-100 rounded-full overflow-hidden mt-1">
-              <div className="h-full bg-brand" style={{ width: `${Math.min(100, total > 0 ? (cobrado / total) * 100 : 0)}%` }} />
+              <div
+                className="h-full bg-brand"
+                style={{ width: `${Math.min(100, total > 0 ? (cobrado / total) * 100 : 0)}%` }}
+              />
             </div>
           </div>
-          <div className={`${tarjeta} ${pendientes.length ? 'bg-amber-50/60 border-amber-200' : ''}`}>
-            <p className={`${etiqueta} ${pendientes.length ? 'text-amber-800' : ''}`}>Siguiente paso</p>
-            <p className="text-sm font-semibold text-gray-900 mt-1 truncate">{pendientes[0]?.titulo ?? 'Nada pendiente'}</p>
-            {pendientes.length > 1 && <p className="text-xs text-gray-500">y {pendientes.length - 1} pendiente(s) más</p>}
+          <div
+            className={`${tarjeta} ${pendientes.length ? 'bg-amber-50/60 border-amber-200' : ''}`}
+          >
+            <p className={`${etiqueta} ${pendientes.length ? 'text-amber-800' : ''}`}>
+              Siguiente paso
+            </p>
+            <p className="text-sm font-semibold text-gray-900 mt-1 truncate">
+              {pendientes[0]?.titulo ?? 'Nada pendiente'}
+            </p>
+            {pendientes.length > 1 && (
+              <p className="text-xs text-gray-500">y {pendientes.length - 1} pendiente(s) más</p>
+            )}
           </div>
           <button
             onClick={() => cliente && setClienteAbierto(true)}
             className={`${tarjeta} text-left ${cliente ? 'hover:border-brand' : 'cursor-default'}`}
           >
             <p className={etiqueta}>Cliente</p>
-            <p className="text-sm font-semibold text-gray-900 mt-1 truncate">{presupuesto.cliente_nombre || '—'}</p>
-            <p className="text-xs text-gray-500 truncate">{presupuesto.cliente_tel || presupuesto.cliente_email || '—'}</p>
+            <p className="text-sm font-semibold text-gray-900 mt-1 truncate">
+              {presupuesto.cliente_nombre || '—'}
+            </p>
+            <p className="text-xs text-gray-500 truncate">
+              {presupuesto.cliente_tel || presupuesto.cliente_email || '—'}
+            </p>
             {faltantes.length > 0 && (
               <p className="text-xs text-amber-700 mt-1 flex items-center gap-1">
                 <AlertTriangle size={12} className="shrink-0" /> Faltan: {faltantes.join(', ')}
@@ -978,6 +1018,28 @@ export function DocumentoDetalleInline({
     tipo === 'presupuesto'
       ? `${fechaCorta(presupuesto!.fecha_emision)} → ${fechaCorta(presupuesto!.fecha_validez)}`
       : `${fechaCorta(factura!.fecha_factura)} → ${fechaCorta(factura!.fecha_vence)}`;
+
+  const seccionRelaciones = () => (
+    <section className="bg-surface border border-gray-200 rounded-sm p-3.5">
+      <p className="text-xs font-semibold uppercase tracking-wide text-gray-400 mb-2">Relaciones</p>
+      {!relaciones || relaciones.length === 0 ? (
+        <p className="text-sm text-gray-400">No hay relaciones.</p>
+      ) : (
+        <div className="flex flex-col gap-1.5">
+          {relaciones.map((r) => (
+            <button
+              key={`${r.tipo}-${r.id}`}
+              onClick={() => onAbrirOtro(r.tipo, r.id)}
+              className="flex items-center justify-between gap-2 text-sm border border-gray-200 rounded-sm px-3 py-1.5 hover:border-brand hover:bg-brand-light text-left"
+            >
+              <span className="font-medium text-gray-800">{r.label}</span>
+              <span className="text-xs text-gray-400">{r.sublabel}</span>
+            </button>
+          ))}
+        </div>
+      )}
+    </section>
+  );
 
   return (
     <div className="animate-[scale-in_180ms_ease-out]">
@@ -1168,7 +1230,8 @@ export function DocumentoDetalleInline({
                     {
                       label: 'Recordar pago (WhatsApp / email)',
                       onClick: () => setRecordandoPago(true),
-                      oculto: factura.estado_cobro === 'Cobrada' || factura.tipo === 'rectificativa',
+                      oculto:
+                        factura.estado_cobro === 'Cobrada' || factura.tipo === 'rectificativa',
                     },
                     {
                       label: 'Anular todos los pagos',
@@ -1251,135 +1314,14 @@ export function DocumentoDetalleInline({
         className={`grid grid-cols-1 gap-5 items-start ${tipo === 'presupuesto' ? 'lg:grid-cols-[400px_minmax(0,1fr)]' : 'lg:grid-cols-[1fr_360px]'}`}
       >
         {tipo === 'presupuesto' && presupuesto && (
-          <RegistroPresupuesto presupuestoId={id} eventos={eventos ?? []} />
-        )}
-        <div className={tipo === 'presupuesto' ? 'flex flex-col gap-4' : 'contents'}>
-        {tipo === 'presupuesto' && presupuesto && (
-          <VersionesPresupuesto
-            presupuesto={presupuesto}
-            versiones={versiones ?? []}
-            registro={registro ?? []}
-            facturas={(facturasCobro ?? []).map((f) => ({ tipo: f.tipo, numero: f.numero ?? null }))}
-            fechaAceptacion={
-              (eventos ?? []).find(
-                (e) => e.evento.startsWith('Firmado') || e.evento.startsWith('Marcado como Aceptado'),
-              )?.created_at ?? null
-            }
-            seleccionada={versionVista}
-            onSeleccionar={setVersionVista}
-            onEditarPropuesta={(v) => {
-              setVersionVista(null);
-              setPropuestaEditando(v);
-            }}
-          />
-        )}
-        <div>
-          {tipo === 'presupuesto' ? (
-            <PresupuestoPreview
-              presupuesto={(() => {
-                const v = (versiones ?? []).find((x) => x.id === versionVista);
-                return v ? presupuestoConVersion(presupuesto!, v) : presupuesto!;
-              })()}
-            />
-          ) : (
-            <FacturaPreview factura={factura!} />
-          )}
-        </div>
-
-        <div className="flex flex-col gap-4">
-          {tipo === 'presupuesto' && presupuesto?.avenant_de_id && (
-            <section className="bg-brand-light border border-gray-200 rounded-sm p-3.5 text-sm text-gray-700">
-              Avenant: se firma aparte y su importe se factura con la factura final del presupuesto
-              original (sin acomptes propios). Ábrelo desde «Relaciones».
-            </section>
-          )}
-
-          <section className="bg-surface border border-gray-200 rounded-sm p-3.5">
-            <p className="text-xs font-semibold uppercase tracking-wide text-gray-400 mb-2">
-              Relaciones
-            </p>
-            {!relaciones || relaciones.length === 0 ? (
-              <p className="text-sm text-gray-400">No hay relaciones.</p>
-            ) : (
-              <div className="flex flex-col gap-1.5">
-                {relaciones.map((r) => (
-                  <button
-                    key={`${r.tipo}-${r.id}`}
-                    onClick={() => onAbrirOtro(r.tipo, r.id)}
-                    className="flex items-center justify-between gap-2 text-sm border border-gray-200 rounded-sm px-3 py-1.5 hover:border-brand hover:bg-brand-light text-left"
-                  >
-                    <span className="font-medium text-gray-800">{r.label}</span>
-                    <span className="text-xs text-gray-400">{r.sublabel}</span>
-                  </button>
-                ))}
-              </div>
+          <div className="flex flex-col gap-4">
+            {presupuesto.avenant_de_id && (
+              <section className="bg-brand-light border border-gray-200 rounded-sm p-3.5 text-sm text-gray-700">
+                Avenant: se firma aparte y su importe se factura con la factura final del
+                presupuesto original (sin acomptes propios). Ábrelo desde «Relaciones».
+              </section>
             )}
-          </section>
-
-          {tipo === 'factura' && (
-          <section className="bg-surface border border-gray-200 rounded-sm p-3.5">
-            <p className="text-xs font-semibold uppercase tracking-wide text-gray-400 mb-3">
-              Eventos
-            </p>
-            {!eventos || eventos.length === 0 ? (
-              <p className="text-sm text-gray-400">Sin eventos registrados.</p>
-            ) : (
-              <ol className="flex flex-col gap-3">
-                {eventos.map((e, i) => (
-                  <li key={e.id} className="flex gap-2.5">
-                    <div className="flex flex-col items-center shrink-0">
-                      <span className="w-1.5 h-1.5 rounded-full bg-brand mt-1.5" />
-                      {i < eventos.length - 1 && <span className="flex-1 w-px bg-gray-200 mt-1" />}
-                    </div>
-                    <div className="pb-1">
-                      <p className="text-sm text-gray-800">{e.evento}</p>
-                      <p className="text-xs text-gray-400">
-                        {new Date(e.created_at).toLocaleString('es', {
-                          day: '2-digit',
-                          month: 'short',
-                          year: 'numeric',
-                          hour: '2-digit',
-                          minute: '2-digit',
-                        })}
-                      </p>
-                    </div>
-                  </li>
-                ))}
-              </ol>
-            )}
-          </section>
-          )}
-
-          {tipo === 'factura' && (
-          <section className="bg-surface border border-gray-200 rounded-sm p-3.5">
-            <p className="text-xs font-semibold uppercase tracking-wide text-gray-400 mb-2">
-              Cliente
-            </p>
-            {cliente ? (
-              <button
-                onClick={() => setClienteAbierto(true)}
-                className="w-full text-left border border-gray-200 rounded-sm px-3 py-2.5 hover:border-brand transition-colors"
-              >
-                <p className="text-sm font-semibold text-gray-900">{doc.cliente_nombre}</p>
-                <p className="text-xs text-gray-500 mt-0.5">{doc.cliente_dir || '—'}</p>
-                <p className="text-xs text-gray-500">
-                  {[doc.cliente_tel, doc.cliente_email].filter(Boolean).join(' · ')}
-                </p>
-                <p className="text-xs text-brand mt-1.5">Ver ficha completa del cliente</p>
-              </button>
-            ) : (
-              <div className="border border-gray-200 rounded-sm px-3 py-2.5">
-                <p className="text-sm font-semibold text-gray-900">{doc.cliente_nombre || '—'}</p>
-                <p className="text-xs text-gray-500 mt-0.5">{doc.cliente_dir || '—'}</p>
-                <p className="text-xs text-gray-500">
-                  {[doc.cliente_tel, doc.cliente_email].filter(Boolean).join(' · ')}
-                </p>
-              </div>
-            )}
-          </section>
-          )}
-
-          {tipo === 'presupuesto' && presupuesto && (
+            {seccionRelaciones()}
             <section className="bg-surface border border-gray-200 rounded-sm p-3.5">
               <p className="text-xs font-semibold uppercase tracking-wide text-gray-400 mb-2 flex items-center gap-1.5">
                 <Languages size={13} />
@@ -1421,8 +1363,118 @@ export function DocumentoDetalleInline({
                 </p>
               )}
             </section>
+            <RegistroPresupuesto presupuestoId={id} eventos={eventos ?? []} />
+          </div>
+        )}
+        <div className={tipo === 'presupuesto' ? 'flex flex-col gap-4' : 'contents'}>
+          {tipo === 'presupuesto' && presupuesto && (
+            <VersionesPresupuesto
+              presupuesto={presupuesto}
+              versiones={versiones ?? []}
+              registro={registro ?? []}
+              facturas={(facturasCobro ?? []).map((f) => ({
+                tipo: f.tipo,
+                numero: f.numero ?? null,
+              }))}
+              fechaAceptacion={
+                (eventos ?? []).find(
+                  (e) =>
+                    e.evento.startsWith('Firmado') || e.evento.startsWith('Marcado como Aceptado'),
+                )?.created_at ?? null
+              }
+              seleccionada={versionVista}
+              onSeleccionar={setVersionVista}
+              onEditarPropuesta={(v) => {
+                setVersionVista(null);
+                setPropuestaEditando(v);
+              }}
+            />
           )}
-        </div>
+          <div>
+            {tipo === 'presupuesto' ? (
+              <PresupuestoPreview
+                presupuesto={(() => {
+                  const v = (versiones ?? []).find((x) => x.id === versionVista);
+                  return v ? presupuestoConVersion(presupuesto!, v) : presupuesto!;
+                })()}
+              />
+            ) : (
+              <FacturaPreview factura={factura!} />
+            )}
+          </div>
+
+          {tipo === 'factura' && (
+            <div className="flex flex-col gap-4">
+              {seccionRelaciones()}
+
+              {tipo === 'factura' && (
+                <section className="bg-surface border border-gray-200 rounded-sm p-3.5">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-gray-400 mb-3">
+                    Eventos
+                  </p>
+                  {!eventos || eventos.length === 0 ? (
+                    <p className="text-sm text-gray-400">Sin eventos registrados.</p>
+                  ) : (
+                    <ol className="flex flex-col gap-3">
+                      {eventos.map((e, i) => (
+                        <li key={e.id} className="flex gap-2.5">
+                          <div className="flex flex-col items-center shrink-0">
+                            <span className="w-1.5 h-1.5 rounded-full bg-brand mt-1.5" />
+                            {i < eventos.length - 1 && (
+                              <span className="flex-1 w-px bg-gray-200 mt-1" />
+                            )}
+                          </div>
+                          <div className="pb-1">
+                            <p className="text-sm text-gray-800">{e.evento}</p>
+                            <p className="text-xs text-gray-400">
+                              {new Date(e.created_at).toLocaleString('es', {
+                                day: '2-digit',
+                                month: 'short',
+                                year: 'numeric',
+                                hour: '2-digit',
+                                minute: '2-digit',
+                              })}
+                            </p>
+                          </div>
+                        </li>
+                      ))}
+                    </ol>
+                  )}
+                </section>
+              )}
+
+              {tipo === 'factura' && (
+                <section className="bg-surface border border-gray-200 rounded-sm p-3.5">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-gray-400 mb-2">
+                    Cliente
+                  </p>
+                  {cliente ? (
+                    <button
+                      onClick={() => setClienteAbierto(true)}
+                      className="w-full text-left border border-gray-200 rounded-sm px-3 py-2.5 hover:border-brand transition-colors"
+                    >
+                      <p className="text-sm font-semibold text-gray-900">{doc.cliente_nombre}</p>
+                      <p className="text-xs text-gray-500 mt-0.5">{doc.cliente_dir || '—'}</p>
+                      <p className="text-xs text-gray-500">
+                        {[doc.cliente_tel, doc.cliente_email].filter(Boolean).join(' · ')}
+                      </p>
+                      <p className="text-xs text-brand mt-1.5">Ver ficha completa del cliente</p>
+                    </button>
+                  ) : (
+                    <div className="border border-gray-200 rounded-sm px-3 py-2.5">
+                      <p className="text-sm font-semibold text-gray-900">
+                        {doc.cliente_nombre || '—'}
+                      </p>
+                      <p className="text-xs text-gray-500 mt-0.5">{doc.cliente_dir || '—'}</p>
+                      <p className="text-xs text-gray-500">
+                        {[doc.cliente_tel, doc.cliente_email].filter(Boolean).join(' · ')}
+                      </p>
+                    </div>
+                  )}
+                </section>
+              )}
+            </div>
+          )}
         </div>
       </div>
 

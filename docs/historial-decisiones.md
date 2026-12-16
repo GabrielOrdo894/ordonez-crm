@@ -1712,3 +1712,4 @@ KPIs → gráfico con pregunta, cifra grande y «qué hacer» → la herramienta
   Espejo de la lógica TS: si cambias una, cambia la otra. Al aplicarla solo salió P-0115.
 - **Agentes**: `creador-presupuestos` deja `banco_*` en NULL y consulta la vista tras insertar;
   `envio-presupuestos` la consulta antes de redactar y avisa primero.
+- Ficha de presupuesto (2026-12-16, petición de Gabriel): «Relaciones» y «Traducción (uso interno)», y el aviso de avenant, pasan a la columna izquierda, encima del registro, en vez de quedar debajo del documento. En las facturas «Relaciones» sigue a la derecha (`seccionRelaciones()` en `DocumentoDetalleInline.tsx`).
