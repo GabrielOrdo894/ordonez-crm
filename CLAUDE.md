@@ -397,7 +397,7 @@ los casos reales de cada una están en `docs/historial-decisiones.md` (1.000+ l�
   `supabase/functions/_shared/`.
 - Editar una Edge Function en local no cambia nada: hay que desplegarla
   (`npx supabase functions deploy <fn> --project-ref mhbicdrquinlwhasrvgo --use-api`; las públicas
-  `documenso-webhook`, `solicitud-web`, `asistente-eventos` y `web-eventos` con `--no-verify-jwt`).
+  `documenso-webhook`, `solicitud-web`, `asistente-eventos`, `web-eventos` y `recordatorio-gastos-mes` con `--no-verify-jwt`).
 - CORS de las funciones con JWT restringido a `https://ordonezrenov.com`; los webhooks públicos se quedan en `'*'`.
 - Toda función que envíe por `SMTPClient` pasa `subject` y el nombre del `from` por `codificarCabeceraMime()`.
 - Toda migración nueva se guarda también en `supabase/migrations/` con la versión de producción.
@@ -522,7 +522,7 @@ branching, que es de pago, ni gestión de cuenta). Úsalo en lugar del navegador
 - Desplegar una Edge Function solo desde el código del repo ya guardado, y comprobar después sus logs.
 
 **El VPS (ver `C:\Users\gabri\.claude\rules\vps-y-automatizaciones.md`).**
-- Las tareas diarias del CRM (agenda Ricardo 07:00, recordatorios, avisos fiscales, urgentes, reseñas, pagos) las
+- Las tareas diarias del CRM (agenda Ricardo 07:00, recordatorios, avisos fiscales, urgentes, reseñas, pagos, recordatorio de gastos a Santiago 09:00) las
   lanzan timers del VPS a hora de París. Los jobs equivalentes de pg_cron están en pausa (`active=false`):
   NO reactivarlos (llegarían duplicados). Ver `supabase/migrations/20261214230000_crons_hora_paris_desde_vps.sql`.
 - Seguimiento de presupuestos (15/12/2026): el VPS llama a las 08:30 a `preparar_seguimiento_presupuestos()`, que
