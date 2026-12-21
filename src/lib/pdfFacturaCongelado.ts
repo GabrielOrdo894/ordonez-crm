@@ -11,8 +11,11 @@ import type { Factura } from '../modules/finanzas/facturas/types';
 // subido y usa ese.
 export const BUCKET_FACTURAS_EMITIDAS = 'facturas-emitidas';
 
-function rutaCongelada(f: Pick<Factura, 'id'>): string {
-  return `${f.id}.pdf`;
+// La ruta lleva el idioma (2026-12-21): al cambiar el idioma de una factura emitida se suelta su PDF
+// congelado y el nuevo se guarda en otra ruta, sin chocar con el anterior. Las congeladas antes
+// conservan `<id>.pdf` (la ruta guardada en la fila manda).
+function rutaCongelada(f: Pick<Factura, 'id' | 'idioma'>): string {
+  return `${f.id}-${f.idioma === 'Français' ? 'fr' : 'es'}.pdf`;
 }
 
 async function descargarCongelado(path: string): Promise<Blob> {
