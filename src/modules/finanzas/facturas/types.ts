@@ -93,6 +93,18 @@ export const ESTADOS_COBRO = [
 export type EstadoCobro = (typeof ESTADOS_COBRO)[number];
 export const METODOS_PAGO = ['Transferencia', 'Efectivo', 'Tarjeta', 'Cheque', 'Domiciliación'];
 
+// metodo_pago se guarda en español; en un documento en francés se muestra traducido.
+const METODOS_PAGO_FR: Record<string, string> = {
+  Transferencia: 'Virement',
+  Efectivo: 'Espèces',
+  Tarjeta: 'Carte bancaire',
+  Cheque: 'Chèque',
+  Domiciliación: 'Prélèvement',
+};
+export function textoMetodoPago(metodo: string, idioma: 'es' | 'fr'): string {
+  return idioma === 'fr' ? (METODOS_PAGO_FR[metodo] ?? metodo) : metodo;
+}
+
 // Un pago real registrado contra una factura (2026-09-08) — reemplaza a monto_pagado/fecha_pago
 // como fuente de verdad de CUÁNDO entró cada importe: esos dos campos de Factura solo guardaban el
 // último valor tecleado, sobrescrito en cada "Registrar pago", así que una factura cobrada en dos

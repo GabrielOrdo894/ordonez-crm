@@ -6,6 +6,7 @@ import {
   estadoCobroDePagos,
   fraccionTvaExigibleRectificativa,
   textoEstadoDocumentoFactura,
+  textoMetodoPago,
 } from './types';
 import { validarLineas } from '../lineas';
 import { calcularLinea, lineaVacia } from '../lineas';
@@ -138,5 +139,14 @@ describe('auditoría 2026-10-01', () => {
   it('textoEstadoDocumentoFactura nunca imprime "Borrador" en una factura emitida', () => {
     expect(textoEstadoDocumentoFactura('Pendiente', 'fr')).toBe('En attente de paiement');
     expect(textoEstadoDocumentoFactura('Cobrada', 'es')).toBe('Pagada');
+  });
+});
+
+describe('textoMetodoPago', () => {
+  it('traduce el método de pago en documentos en francés y lo deja igual en español', () => {
+    expect(textoMetodoPago('Transferencia', 'fr')).toBe('Virement');
+    expect(textoMetodoPago('Domiciliación', 'fr')).toBe('Prélèvement');
+    expect(textoMetodoPago('Transferencia', 'es')).toBe('Transferencia');
+    expect(textoMetodoPago('Otro', 'fr')).toBe('Otro');
   });
 });

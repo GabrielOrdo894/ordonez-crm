@@ -21,7 +21,7 @@ import type { TamanoTitulo, AlineacionEncabezado } from '../modules/finanzas/Doc
 import { renderizarTC, tamanoFuenteTC } from './terminos';
 import { mencionIvaReducida } from '../modules/finanzas/iva';
 import { colorEstadoPdf } from '../modules/finanzas/estadoColor';
-import { porcentajeIva, paisDesdeTipoIva, tituloDocumentoFactura, textoEstadoDocumentoFactura, calcularTotales } from '../modules/finanzas/facturas/types';
+import { porcentajeIva, paisDesdeTipoIva, tituloDocumentoFactura, textoEstadoDocumentoFactura, textoMetodoPago, calcularTotales } from '../modules/finanzas/facturas/types';
 import { cargarAcomptesDeducibles } from './pagosFactura';
 import type { Factura } from '../modules/finanzas/facturas/types';
 import { parsearTextoEnriquecido, estiloFuente } from './textoEnriquecido';
@@ -403,7 +403,7 @@ async function construirPdfFactura(f: Factura) {
     doc.setTextColor(...GRIS_TEXTO);
     yDerDatos += 4.5;
     if (f.metodo_pago) {
-      doc.text(`${t.metodoPago}: ${f.metodo_pago}`, xDerDatos, yDerDatos);
+      doc.text(`${t.metodoPago}: ${textoMetodoPago(f.metodo_pago, idioma)}`, xDerDatos, yDerDatos);
       yDerDatos += 4.5;
     }
 
@@ -468,7 +468,7 @@ async function construirPdfFactura(f: Factura) {
     doc.setFont(FUENTE_PDF, 'normal');
     doc.setTextColor(30, 30, 30);
     yInfo += 5;
-    if (f.metodo_pago) doc.text(`${t.metodoPago}: ${f.metodo_pago}`, xDer, yInfo, { align: 'right' });
+    if (f.metodo_pago) doc.text(`${t.metodoPago}: ${textoMetodoPago(f.metodo_pago, idioma)}`, xDer, yInfo, { align: 'right' });
     yInfo += 8;
     yTabla = yInfo;
   } else {
@@ -566,7 +566,7 @@ async function construirPdfFactura(f: Factura) {
       doc.text(`${t.estado} : ${estadoDocumento}`, xDer + 4, yCards + 31);
       doc.setFont(FUENTE_PDF, 'normal');
       doc.setTextColor(30, 30, 30);
-      if (f.metodo_pago) doc.text(`${t.metodoPago}: ${f.metodo_pago}`, xDer + 4, yCards + 37);
+      if (f.metodo_pago) doc.text(`${t.metodoPago}: ${textoMetodoPago(f.metodo_pago, idioma)}`, xDer + 4, yCards + 37);
     }
     yTabla = yCards + altoCard + 10;
   }
