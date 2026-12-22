@@ -7,6 +7,8 @@ import { consultaFacturasConTelefono } from '../clientes/useDatosCliente';
 import type { LineaCatalogo } from '../finanzas/lineas';
 import type { Visita } from '../visitas/types';
 import { useCopiaLocal } from './copiaLocal';
+import type { Presupuesto } from '../finanzas/presupuestos/types';
+import { aligerar } from './listaPresupuestos';
 import { pendientePorTelefono } from './presupuestoMovil';
 
 // Lecturas de la app móvil. Cada una con la misma queryKey y el mismo select que el resto del CRM
@@ -33,6 +35,31 @@ export function useClientesMovil() {
     copiaDe,
     isError: consulta.isError,
     error: consulta.error,
+  };
+}
+
+// Misma queryKey y mismo select que PresupuestosPage. La copia del móvil va sin firmas, condiciones ni
+// traducción (ver aligerar): con todo, la lista no cabría en el almacenamiento del teléfono.
+export function usePresupuestosMovil() {
+  const consulta = useQuery({
+    queryKey: ['presupuestos'],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('presupuestos')
+        .select('*')
+        .is('eliminado_en', null);
+      if (error) throw error;
+      return data as Presupuesto[];
+    },
+  });
+  const ligeros = useMemo(() => consulta.data?.map(aligerar), [consulta.data]);
+  const { datos, copiaDe } = useCopiaLocal('rapido_presupuestos', ligeros);
+  return {
+    /** Con conexión, los completos (hacen falta para el PDF); sin ella, la copia. */
+    presupuestos: consulta.data ?? datos ?? [],
+    cargado: consulta.data !== undefined || datos !== undefined,
+    actualizando: consulta.isFetching,
+    copiaDe,
   };
 }
 

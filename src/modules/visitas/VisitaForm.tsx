@@ -6,7 +6,6 @@ import { ArrowLeft, Star, User, MapPin, Hammer, CalendarClock, UserPlus, Camera,
 import { supabase } from '../../lib/supabase';
 import { notaSistema } from '../../lib/notaSistema';
 import { enfocarPrimerError } from '../../lib/enfocarError';
-import { crearSolicitudParaVisita, registrarEventoFunnel, vincularSolicitudPorVisita } from '../../lib/funnelTracking';
 import { sincronizarPipelineCliente } from '../../lib/pipelineSync';
 import { useAuth } from '../../hooks/useAuth';
 import { useToast } from '../../hooks/useToast';
@@ -27,15 +26,28 @@ import {
   agruparClientes,
   dividirNombreCompleto,
   formatearTelefonoVisual,
-  normalizarTelefono,
-  tieneCodigoPais,
   type Cliente,
   type ClientePotencial,
 } from '../clientes/types';
 import { useCatalogosVisitas } from './useCatalogosVisitas';
-import type { CatalogosVisitas } from './catalogos';
 import { esSabado, DURACIONES_MIN, etiquetaDuracion, OTRO_HORARIO } from './horarioVisita';
-import type { Visita, NuevaVisita, EstadoVisita, PrefillVisita, ArchivoPrevio } from './types';
+import {
+  avisoContactoIncompleto,
+  conHoraInicio,
+  conLugar,
+  construirVisita,
+  CONTACTOS_VISITA,
+  estadoFiscal,
+  validarVisita,
+  VISITA_VACIA as EMPTY,
+  zonaDefault,
+  type DatosVisita as FormState,
+  type ErroresVisita,
+} from './datosVisita';
+import { registrarVisita } from './registrarVisita';
+import { subirFotoPrevia } from './fotosPrevias';
+import { buscarClienteRepetido, type ClienteRepetido } from '../clientes/clienteRepetido';
+import type { Visita, EstadoVisita, PrefillVisita, ArchivoPrevio } from './types';
 
 function Seccion({
   numero,
@@ -63,94 +75,6 @@ function Seccion({
 }
 
 const ESTADOS: EstadoVisita[] = ['Pendiente', 'Realizada', 'Cancelada'];
-
-type FormState = {
-  nombre: string;
-  apellidos: string;
-  telefono: string;
-  email: string;
-  idioma: string;
-  contacto: string;
-  referido_por: string;
-  direccion: string;
-  direccion_extra: string;
-  lat: number | null;
-  lng: number | null;
-  pais: string;
-  zona: string;
-  tipo: string;
-  descripcion: string;
-  fecha_visita: string;
-  hora_visita: string;
-  hora_fin_visita: string;
-  empleado: string;
-  estado: EstadoVisita;
-  notas: string;
-};
-
-const EMPTY: FormState = {
-  nombre: '',
-  apellidos: '',
-  telefono: '',
-  email: '',
-  idioma: 'Español',
-  contacto: 'Llamada',
-  referido_por: '',
-  direccion: '',
-  direccion_extra: '',
-  lat: null,
-  lng: null,
-  pais: 'España',
-  zona: 'Irún',
-  // Tipo y empleado arrancan vacíos y son obligatorios (Gabriel, 2026-10-30): el valor por defecto
-  // «Baño» se colaba por olvido e inflaba esa categoría, y el empleado se asignaba sin pensarlo.
-  tipo: '',
-  descripcion: '',
-  fecha_visita: '',
-  hora_visita: '12:00',
-  hora_fin_visita: '13:00',
-  empleado: '',
-  estado: 'Pendiente',
-  notas: '',
-};
-
-function estadoFiscal(pais: string) {
-  if (pais === 'España') return 'Régimen fiscal: IVA 21%';
-  if (pais === 'Francia') return 'Régimen fiscal: TVA 10%';
-  return '';
-}
-
-function zonaDefault(pais: string) {
-  return pais === 'España' ? 'Irún' : pais === 'Francia' ? 'Hendaye' : '';
-}
-
-function normalizarTexto(s: string): string {
-  return s
-    .normalize('NFD')
-    .replace(/[̀-ͯ]/g, '')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, ' ')
-    .trim();
-}
-
-// Auto-detecta la zona a partir de la ciudad que devuelve MapsAutocomplete — antes solo se
-// reseteaba a la zona por defecto del país (Irún/Hendaye) al cambiar de país, así que elegir una
-// dirección de otra zona conocida (Ciboure, Bera...) dejaba la zona equivocada hasta que el
-// usuario se acordaba de corregirla a mano (mejora real, 2026-09-01). Compara con includes() en
-// ambos sentidos para que "San Sebastián" case con "Donostia/San Sebastián" o "Bera" con "Bera de
-// Bidasoa" sin necesitar coincidencia exacta.
-function zonaDesdeCiudad(ciudad: string | null, pais: string, catalogos: CatalogosVisitas): string | null {
-  if (!ciudad) return null;
-  const zonas = pais === 'España' ? catalogos.zonasEs : pais === 'Francia' ? catalogos.zonasFr : [];
-  const ciudadNorm = normalizarTexto(ciudad);
-  if (!ciudadNorm) return null;
-  return (
-    zonas.find((z) => {
-      const zNorm = normalizarTexto(z);
-      return !!zNorm && (ciudadNorm.includes(zNorm) || zNorm.includes(ciudadNorm));
-    }) ?? null
-  );
-}
 
 function formDesdeVisita(visita: Visita): FormState {
   return {
@@ -220,13 +144,9 @@ export function VisitaForm({ onClose, visita, prefill }: VisitaFormProps) {
       empleado: EMPTY.empleado,
     };
   });
-  const [errors, setErrors] = useState<Partial<Record<keyof FormState, string>>>({});
+  const [errors, setErrors] = useState<ErroresVisita>({});
   const raizForm = useRef<HTMLDivElement>(null);
-  const [clienteRepetidor, setClienteRepetidor] = useState<{
-    id: string;
-    nombre: string;
-    totalObras: number;
-  } | null>(null);
+  const [clienteRepetidor, setClienteRepetidor] = useState<ClienteRepetido | null>(null);
   // Mismo patrón que IniciarPresupuestoPage.tsx (2026-08-26, a petición de Gabriel): buscar primero
   // en vez de rellenar celdas directamente al elegir un cliente/potencial — mientras no se elige
   // nada se muestra el buscador, al elegir se muestra un recuadro (con botón "Cambiar"), y "crear
@@ -274,28 +194,16 @@ export function VisitaForm({ onClose, visita, prefill }: VisitaFormProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fotos]);
 
-  const TAMANO_MAX_FOTO = 10 * 1024 * 1024; // 10 MB, mismo límite que justificantes de gastos
-
   const handleSubirFotos = async (files: FileList | null) => {
     if (!files || files.length === 0) return;
     setSubiendoFoto(true);
     for (const file of Array.from(files)) {
-      if (!file.type.startsWith('image/') && file.type !== 'application/pdf') {
-        toast.error(`"${file.name}" no es una imagen ni un PDF`);
-        continue;
+      try {
+        const foto = await subirFotoPrevia(file);
+        setFotos((f) => [...f, foto]);
+      } catch (error) {
+        toast.error((error as Error).message);
       }
-      if (file.size > TAMANO_MAX_FOTO) {
-        toast.error(`"${file.name}" pesa demasiado (máximo 10 MB)`);
-        continue;
-      }
-      const extension = file.name.split('.').pop() ?? 'jpg';
-      const path = `visitas/${crypto.randomUUID()}.${extension}`;
-      const { error } = await supabase.storage.from('fotos-visita').upload(path, file, { contentType: file.type });
-      if (error) {
-        toast.error(error.message);
-        continue;
-      }
-      setFotos((f) => [...f, { path, etiqueta: null }]);
     }
     setSubiendoFoto(false);
   };
@@ -436,17 +344,7 @@ export function VisitaForm({ onClose, visita, prefill }: VisitaFormProps) {
     ? catalogos.horasSabado
     : catalogos.horasHabituales;
 
-  // Cambiar la hora de inicio mantiene la duración ya elegida (desplaza hora_fin_visita en vez de
-  // dejarla fija) — si no, cambiar la hora de inicio podría dejar una duración negativa o absurda.
-  const cambiarHoraInicio = (nuevaHora: string) =>
-    setForm((f) =>
-      // nuevaHora vacía = el usuario acaba de elegir "Otro horario…" y aún no ha escrito una hora
-      // real en el <Input type="time"> que aparece debajo — no hay nada que desplazar todavía
-      // (bug real corregido 2026-08-31: sumarMinutos('', ...) generaba "NaN:NaN").
-      nuevaHora
-        ? { ...f, hora_visita: nuevaHora, hora_fin_visita: sumarMinutos(nuevaHora, minutosEntre(f.hora_visita, f.hora_fin_visita)) }
-        : { ...f, hora_visita: nuevaHora },
-    );
+  const cambiarHoraInicio = (nuevaHora: string) => setForm((f) => conHoraInicio(f, nuevaHora));
 
   const duracionActual = minutosEntre(form.hora_visita, form.hora_fin_visita);
   const opcionesDuracion = DURACIONES_MIN.includes(duracionActual)
@@ -459,99 +357,15 @@ export function VisitaForm({ onClose, visita, prefill }: VisitaFormProps) {
 
   const verificarClienteRepetidor = async () => {
     if (visita) return;
-    const telefono = form.telefono.trim();
-    const email = form.email.trim();
-    if (!telefono && !email) {
-      setClienteRepetidor(null);
-      return;
-    }
-
-    let previas: { nombre: string; apellidos: string; telefono: string; email: string | null }[] =
-      [];
-    if (telefono) {
-      const nucleo = normalizarTelefono(telefono);
-      if (nucleo) {
-        // Por los últimos 9 dígitos (columna generada telefono_digitos, mismo criterio que
-        // normalizarTelefono): cruza "0612345678", "+33612345678" y "+33 6 12 34 56 78". El ILIKE
-        // anterior buscaba los 9 dígitos seguidos y dejó de encontrar los teléfonos guardados con
-        // espacios desde el 2026-09-25 (auditoría 2026-10-01).
-        const { data, error } = await supabase
-          .from('visitas')
-          .select('nombre, apellidos, telefono, email')
-          .eq('telefono_digitos', nucleo)
-          .is('eliminado_en', null)
-          .order('created_at', { ascending: true });
-        if (error) {
-          toast.error(error.message);
-          return;
-        }
-        previas = (data ?? []).filter((v) => normalizarTelefono(v.telefono) === nucleo);
-      }
-    }
-    if (previas.length === 0 && email) {
-      const { data, error } = await supabase
-        .from('visitas')
-        .select('nombre, apellidos, telefono, email')
-        .eq('email', email)
-        .is('eliminado_en', null)
-        .order('created_at', { ascending: true });
-      if (error) {
-        toast.error(error.message);
-        return;
-      }
-      previas = data ?? [];
-    }
-
-    if (previas.length > 0) {
-      // Misma clave que agruparClientes() en types.ts, para poder enlazar directamente a la ficha
-      // ya existente en vez de solo avisar de que existe (mejora real, auditoría de Clientes
-      // 2026-08-18 — igual que ya tenía ClienteForm.tsx).
-      const primera = previas[0];
-      const clave =
-        (primera.telefono ? normalizarTelefono(primera.telefono) : '') || primera.email || '';
-      if (clave) {
-        setClienteRepetidor({
-          id: clave,
-          nombre: `${primera.nombre} ${primera.apellidos}`,
-          totalObras: previas.length,
-        });
-      } else {
-        setClienteRepetidor(null);
-      }
-    } else {
-      setClienteRepetidor(null);
+    try {
+      setClienteRepetidor(await buscarClienteRepetido(form.telefono, form.email));
+    } catch (error) {
+      toast.error((error as Error).message);
     }
   };
 
-  // Un email o teléfono mal escrito rompe en silencio la deduplicación por contacto en el resto
-  // del CRM (verificarClienteRepetidor, funnel de Solicitudes, RGPD...) — antes solo se comprobaba
-  // que no estuvieran vacíos, sin validar el formato (bug real, corregido 2026-09-10).
-  const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
-  // Teléfono y email dejaron de ser los dos obligatorios a la vez (petición de Gabriel
-  // 2026-09-15): algunos clientes solo escriben por SMS sin dar su email, o dan el email sin
-  // teléfono — exigir SIEMPRE los dos bloqueaba registrar la visita a tiempo. Ahora basta con que
-  // haya al menos uno de los dos; si falta alguno, handleGuardar pide confirmación explícita antes
-  // de guardar (ver más abajo) en vez de dejarlo pasar en silencio.
   const validar = (): boolean => {
-    const nuevosErrores: Partial<Record<keyof FormState, string>> = {};
-    if (!form.nombre) nuevosErrores.nombre = 'Obligatorio';
-    if (!form.apellidos) nuevosErrores.apellidos = 'Obligatorio';
-    if (!form.telefono && !form.email) {
-      nuevosErrores.telefono = 'Falta teléfono o email (al menos uno de los dos)';
-      nuevosErrores.email = 'Falta teléfono o email (al menos uno de los dos)';
-    }
-    if (form.telefono && form.telefono.replace(/\D/g, '').length < 9) nuevosErrores.telefono = 'Parece incompleto (menos de 9 dígitos)';
-    // Un número sin prefijo es ambiguo (móvil francés sin su 0 = móvil español) y el país del
-    // teléfono no es el de la obra — se le pide a quien registra la visita, que sí lo sabe
-    // (Gabriel, 2026-09-25). Al guardar se almacena ya en formato internacional.
-    else if (form.telefono && !tieneCodigoPais(form.telefono))
-      nuevosErrores.telefono = 'Añade el prefijo del país: +34 (España), +33 (Francia) u «Otro» con su prefijo (+41…)';
-    if (form.email && !EMAIL_RE.test(form.email.trim())) nuevosErrores.email = 'Formato de email no válido';
-    if (!form.direccion) nuevosErrores.direccion = 'Obligatorio';
-    if (!form.tipo) nuevosErrores.tipo = 'Obligatorio';
-    if (!form.fecha_visita) nuevosErrores.fecha_visita = 'Obligatorio';
-    if (!form.empleado) nuevosErrores.empleado = 'Obligatorio';
+    const nuevosErrores = validarVisita(form);
     setErrors(nuevosErrores);
     const valido = Object.keys(nuevosErrores).length === 0;
     // Al fallar, la vista va directa al primer campo en rojo (puede estar fuera de pantalla).
@@ -560,96 +374,16 @@ export function VisitaForm({ onClose, visita, prefill }: VisitaFormProps) {
   };
 
   const crearMutation = useMutation({
-    mutationFn: async () => {
-      const nueva: NuevaVisita = {
-        ...form,
-        telefono: formatearTelefonoVisual(form.telefono),
-        email: form.email || null,
-        referido_por: form.referido_por || null,
-        direccion_extra: form.direccion_extra || null,
-        descripcion: form.descripcion || null,
-        notas: form.notas || null,
-        fotos_previas: fotos,
-        google_event_id: null,
-        estado_pipeline: 'Contacto',
-        pipeline_etapa_maxima: 'Contacto',
-        estado: form.estado === 'Realizada' ? 'Realizada' : 'Pendiente',
-        proyecto_id: prefill?.proyectoId ?? null,
-      };
-      const { data, error } = await supabase.from('visitas').insert(nueva).select().single();
-      if (error) throw error;
-      return data as Visita;
-    },
-    onSuccess: async (data) => {
-      // Con await: si el usuario reabría la visita antes de que se guardara google_event_id, se
-      // creaba un segundo evento. Una visita apuntada ya como Realizada (a posteriori) no avisa al
-      // equipo de una "visita agendada".
-      (
-        await sincronizarGoogleCalendarVisita({
-          visitaId: data.id,
-          googleEventId: null,
-          visita: data,
-          notificar: data.estado !== 'Realizada',
-        })
-      ).forEach((aviso) => toast.warning(aviso));
-      try {
-        await notaSistema(data.id, `Visita registrada por ${nombreUsuarioActual}`);
-      } catch (error) {
-        toast.warning(`Visita registrada, pero no se pudo anotar en el historial: ${(error as Error).message}`);
-      }
-      // Si la visita viene de "Crear visita desde esta solicitud", enlaza de vuelta
-      // solicitudes.visita_id y registra el evento de funnel — permite medir cuánto tarda una
-      // solicitud en convertirse en visita agendada (2026-08-26). Best-effort, no bloqueante,
-      // igual que sincronizarPipelineCliente: un fallo aquí no debe tumbar la visita ya creada.
-      if (prefill?.solicitudId) {
-        // Crear una visita desde una solicitud es su camino de aceptación normal (petición de
-        // Gabriel 2026-09-15) — se marca Aceptada aquí mismo, sin esperar a ningún paso manual.
-        const { error: errorEnlace } = await supabase
-          .from('solicitudes')
-          .update({ visita_id: data.id, estado: 'Aceptada' })
-          .eq('id', prefill.solicitudId);
-        if (errorEnlace) toast.warning(`No se pudo enlazar la solicitud con la visita: ${errorEnlace.message}`);
-        // "Visita agendada" solo cuenta visitas con fecha_visita rellena — misma regla que el KPI
-        // "Total visitas" de VisitasPage.tsx (hallazgo real, 2026-09-20). El formulario exige fecha
-        // siempre, así que esto es defensivo, pero mantiene la regla explícita e idéntica en todos
-        // los sitios donde se registra este evento.
-        if (data.fecha_visita) await registrarEventoFunnel('visita_agendada', { solicitudId: prefill.solicitudId });
-        queryClient.invalidateQueries({ queryKey: ['solicitudes'] });
-      } else {
-        // Visita creada buscando el cliente directamente (la vía más habitual) — intenta el mismo
-        // enlace por teléfono/email/nombre completo que arriba, para que "Visita agendada" del embudo no se quede
-        // corto solo por no haber pasado por el botón de la solicitud (hallazgo real, 2026-09-16).
-        const enlace = await vincularSolicitudPorVisita(
-          data.id,
-          {
-            telefono: data.telefono,
-            email: data.email,
-            nombre: `${data.nombre} ${data.apellidos}`.trim(),
-          },
-          data.fecha_visita,
-        );
-        // Cliente sin ninguna solicitud (WhatsApp, llamada, visitas de Ricardo…): se le crea una ya
-        // Aceptada para que cuente en el embudo (decisión de Gabriel 2026-10-20).
-        if (enlace === 'sin_coincidencia') {
-          try {
-            await crearSolicitudParaVisita(data);
-          } catch (error) {
-            toast.warning(`Visita registrada, pero no se pudo crear su solicitud: ${(error as Error).message}`);
-          }
-        }
-        queryClient.invalidateQueries({ queryKey: ['solicitudes'] });
-      }
-      // Una visita que se registra ya como Realizada (p. ej. las de Ricardo apuntadas a posteriori)
-      // nunca generaba su gasto de kilometraje: solo lo hacían la edición a Realizada y el
-      // autocompletado (auditoría 2026-09-26, 5 visitas afectadas desde el 17/08).
-      if (data.estado === 'Realizada') {
-        try {
-          await crearGastoKilometricoPendiente(data);
-          queryClient.invalidateQueries({ queryKey: ['gastos'] });
-        } catch (error) {
-          toast.warning(`No se pudo generar el gasto de kilometraje: ${(error as Error).message}`);
-        }
-      }
+    mutationFn: () =>
+      registrarVisita({
+        nueva: construirVisita(form, fotos, prefill?.proyectoId ?? null),
+        autor: nombreUsuarioActual,
+        solicitudId: prefill?.solicitudId,
+      }),
+    onSuccess: ({ visita: creada, avisos }) => {
+      avisos.forEach((aviso) => toast.warning(aviso));
+      queryClient.invalidateQueries({ queryKey: ['solicitudes'] });
+      if (creada.estado === 'Realizada') queryClient.invalidateQueries({ queryKey: ['gastos'] });
       queryClient.invalidateQueries({ queryKey: ['visitas'] });
       toast.success('Visita registrada correctamente');
       onClose();
@@ -731,13 +465,10 @@ export function VisitaForm({ onClose, visita, prefill }: VisitaFormProps) {
     // Falta uno de los dos (ambos a la vez ya lo bloquea validar()) — se avisa de la consecuencia
     // real en vez de dejarlo pasar en silencio, para que sea una decisión consciente de quien
     // guarda la visita, no un descuido.
-    if (!form.telefono || !form.email) {
-      const consecuencia = !form.telefono
-        ? 'el pipeline de este cliente no avanzará solo (habrá que moverlo a mano en Pipeline)'
-        : 'más adelante no se podrá enviar el presupuesto a firmar por Documenso (solo firma en papel)';
+    const incompleto = avisoContactoIncompleto(form);
+    if (incompleto) {
       const continuar = await confirmar({
-        titulo: `Falta el ${!form.telefono ? 'teléfono' : 'email'} del cliente`,
-        mensaje: `Vas a guardar la visita sin ${!form.telefono ? 'teléfono' : 'email'}. Esto significa que ${consecuencia}. ¿Guardar igualmente?`,
+        ...incompleto,
         textoConfirmar: 'Guardar igualmente',
         textoCancelar: 'Cancelar',
         peligroso: false,
@@ -1005,7 +736,7 @@ export function VisitaForm({ onClose, visita, prefill }: VisitaFormProps) {
             />
             <Select
               label="Cómo nos contactó"
-              options={['Llamada', 'WhatsApp', 'SMS', 'Formulario', 'Email', 'Recomendación', 'Otro'].map((v) => ({
+              options={CONTACTOS_VISITA.map((v) => ({
                 value: v,
                 label: v,
               }))}
@@ -1036,21 +767,7 @@ export function VisitaForm({ onClose, visita, prefill }: VisitaFormProps) {
                 // reescrita a mano conservaba lat/lng del sitio anterior y el kilometraje salía mal
                 // (auditoría 2026-10-01). Al elegir un lugar, onSelect las vuelve a poner.
                 onChange={(direccion) => setForm((f) => ({ ...f, direccion, lat: null, lng: null }))}
-                onSelect={(lugar) =>
-                  setForm((f) => {
-                    const pais = lugar.pais || f.pais;
-                    const cambioPais = !!lugar.pais && lugar.pais !== f.pais;
-                    const zonaCiudad = zonaDesdeCiudad(lugar.ciudad, pais, catalogos);
-                    return {
-                      ...f,
-                      direccion: lugar.direccion,
-                      lat: lugar.lat,
-                      lng: lugar.lng,
-                      pais,
-                      zona: zonaCiudad ?? (cambioPais ? zonaDefault(pais) : f.zona),
-                    };
-                  })
-                }
+                onSelect={(lugar) => setForm((f) => conLugar(f, lugar, catalogos))}
               />
             </div>
             <div className="sm:col-span-2">

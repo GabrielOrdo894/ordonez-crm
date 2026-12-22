@@ -191,7 +191,7 @@ export function construirNuevoPresupuesto(
 
 // ---- Buscador de clientes ----------------------------------------------------------------------
 
-function normalizarTexto(t: string): string {
+export function normalizarTexto(t: string): string {
   return t.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
 }
 

@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { ChevronRight, Copy, Minus, Pencil, Plus, Save, Trash2 } from 'lucide-react';
+import { ChevronRight, Copy, Minus, Pencil, Plus, Save, Trash2, UserPlus } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth';
 import { useToast } from '../../hooks/useToast';
 import { hoyLocalIso, sumarDiasIso, fechaVisitaCorta } from '../../lib/fechas';
@@ -35,6 +35,8 @@ import {
   totalesBorrador,
   type BorradorMovil,
 } from './presupuestoMovil';
+import { ClienteNuevoMovil } from './ClienteNuevoMovil';
+import { CLASE_PRINCIPAL, SelectorNativo } from './piezas';
 import { FilaDeslizable, HojaInferior, Pila, TituloVista } from './ui';
 import { retraso } from './movil';
 
@@ -52,7 +54,8 @@ type Props = {
   onBorrador: (b: BorradorMovil | null) => void;
   paso: PasoCreador;
   onPaso: (p: PasoCreador) => void;
-  onGuardado: (clienteId: string) => void;
+  /** Con el id del presupuesto si ya está en el CRM; null si se quedó en la cola del móvil. */
+  onGuardado: (clienteId: string, presupuestoId: string | null) => void;
 };
 
 export function CrearPresupuestoMovil({
@@ -95,10 +98,23 @@ function PasoCliente({
   onElegir: (c: Cliente) => void;
 }) {
   const [consulta, setConsulta] = useState('');
+  const [nuevo, setNuevo] = useState(false);
   const visibles = useMemo(
     () => filtrarClientes(clientes, consulta).slice(0, 40).reverse(),
     [clientes, consulta],
   );
+  if (nuevo) {
+    return (
+      <ClienteNuevoMovil
+        onCreado={onElegir}
+        onUsarExistente={(id) => {
+          const c = clientes.find((x) => x.id === id);
+          if (c) onElegir(c);
+        }}
+        onCancelar={() => setNuevo(false)}
+      />
+    );
+  }
   return (
     <Pila>
       <TituloVista antetitulo="Nuevo presupuesto · paso 1 de 3" titulo="¿Para quién?" />
@@ -127,6 +143,13 @@ function PasoCliente({
           <ChevronRight size={18} className="text-gray-400 shrink-0" />
         </button>
       ))}
+      <button
+        type="button"
+        onClick={() => setNuevo(true)}
+        className={`mb-2 shrink-0 ${CLASE_PRINCIPAL}`}
+      >
+        <UserPlus size={18} /> Cliente nuevo
+      </button>
       <CampoBusqueda valor={consulta} onCambio={setConsulta} placeholder="Buscar cliente" />
     </Pila>
   );
@@ -489,42 +512,6 @@ function HojaPartida({
   );
 }
 
-/** En el móvil, el desplegable del sistema (ruleta en iOS, lista en Android) en vez del listbox de
- * escritorio, que dentro de la hoja inferior quedaría recortado. */
-function SelectorNativo({
-  label,
-  value,
-  onChange,
-  options,
-  error,
-}: {
-  label: string;
-  value: string;
-  onChange: (v: string) => void;
-  options: { value: string; label: string }[];
-  error?: string;
-}) {
-  return (
-    <label className="block">
-      <span className="block text-xs font-semibold uppercase tracking-wide text-gray-500 mb-1">
-        {label}
-      </span>
-      <select
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        className={`w-full h-12 border rounded-sm px-2.5 text-base bg-white focus:border-brand focus:outline-none ${error ? 'border-red-400' : 'border-gray-200'}`}
-      >
-        {options.map((o) => (
-          <option key={o.value} value={o.value}>
-            {o.label}
-          </option>
-        ))}
-      </select>
-      {error && <span className="block text-xs text-red-600 mt-1">{error}</span>}
-    </label>
-  );
-}
-
 // ---- Paso 3: revisar y guardar -----------------------------------------------------------------
 
 function PasoRevisar({
@@ -534,7 +521,7 @@ function PasoRevisar({
   onPaso,
 }: {
   borrador: BorradorMovil;
-  onGuardado: (clienteId: string) => void;
+  onGuardado: Props['onGuardado'];
   onBorrador: (b: BorradorMovil | null) => void;
   onPaso: (p: PasoCreador) => void;
 }) {
@@ -581,7 +568,7 @@ function PasoRevisar({
       }
       onBorrador(null);
       onPaso(1);
-      onGuardado(clienteId);
+      onGuardado(clienteId, resultado?.id ?? null);
     },
     onError: (err) => toast.error(mensajeError(err)),
   });

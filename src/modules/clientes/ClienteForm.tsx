@@ -2,58 +2,24 @@ import { useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { ArrowLeft, Building2, Star, User } from 'lucide-react';
-import { supabase } from '../../lib/supabase';
-import { notaSistema } from '../../lib/notaSistema';
 import { useAuth } from '../../hooks/useAuth';
 import { useToast } from '../../hooks/useToast';
 import { Input } from '../../components/ui/Input';
 import { Select } from '../../components/ui/Select';
 import { Button } from '../../components/ui/Button';
 import { MapsAutocomplete } from '../google/MapsAutocomplete';
-import { normalizarTelefono, tieneCodigoPais, formatearTelefonoVisual } from './types';
+import { buscarClienteRepetido, type ClienteRepetido } from './clienteRepetido';
+import {
+  CLIENTE_VACIO as EMPTY,
+  registrarCliente,
+  validarCliente,
+  type DatosCliente as FormState,
+  type ErroresCliente,
+} from './registrarCliente';
+import { zonaDefault } from '../visitas/datosVisita';
 import { TelefonoInput } from '../../components/ui/TelefonoInput';
 import { useCatalogosVisitas } from '../visitas/useCatalogosVisitas';
-import type { NuevaVisita, Visita } from '../visitas/types';
-
-type FormState = {
-  nombre: string;
-  apellidos: string;
-  telefono: string;
-  email: string;
-  idioma: string;
-  direccion: string;
-  direccion_extra: string;
-  lat: number | null;
-  lng: number | null;
-  pais: string;
-  zona: string;
-  esEmpresa: boolean;
-  empresaNombre: string;
-  empresaCif: string;
-  referidoPor: string;
-};
-
-const EMPTY: FormState = {
-  nombre: '',
-  apellidos: '',
-  telefono: '',
-  email: '',
-  idioma: 'Español',
-  direccion: '',
-  direccion_extra: '',
-  lat: null,
-  lng: null,
-  pais: 'España',
-  zona: 'Irún',
-  esEmpresa: false,
-  empresaNombre: '',
-  empresaCif: '',
-  referidoPor: '',
-};
-
-function zonaDefault(pais: string) {
-  return pais === 'España' ? 'Irún' : pais === 'Francia' ? 'Hendaye' : '';
-}
+import type { Visita } from '../visitas/types';
 
 export type ClienteFormPrefill = {
   nombre?: string;
@@ -82,129 +48,31 @@ export function ClienteForm({ onClose, onCreado, prefill }: ClienteFormProps) {
     email: prefill?.email ?? EMPTY.email,
     idioma: prefill?.idioma === 'Français' ? 'Français' : EMPTY.idioma,
   }));
-  const [errors, setErrors] = useState<Partial<Record<keyof FormState, string>>>({});
-  const [clienteRepetidor, setClienteRepetidor] = useState<{
-    id: string;
-    nombre: string;
-    totalObras: number;
-  } | null>(null);
+  const [errors, setErrors] = useState<ErroresCliente>({});
+  const [clienteRepetidor, setClienteRepetidor] = useState<ClienteRepetido | null>(null);
 
   const handlePaisChange = (pais: string) => {
     setForm((f) => ({ ...f, pais, zona: zonaDefault(pais) }));
   };
 
   const verificarClienteRepetidor = async () => {
-    const telefono = form.telefono.trim();
-    const email = form.email.trim();
-    if (!telefono && !email) {
-      setClienteRepetidor(null);
-      return;
+    try {
+      setClienteRepetidor(await buscarClienteRepetido(form.telefono, form.email));
+    } catch (error) {
+      toast.error((error as Error).message);
     }
-
-    let previas: { nombre: string; apellidos: string; telefono: string; email: string | null }[] =
-      [];
-    if (telefono) {
-      // Por los últimos 9 dígitos, no por el texto exacto: el mismo número con otro formato no
-      // cruzaba (auditoría 2026-10-01).
-      const { data, error } = await supabase
-        .from('visitas')
-        .select('nombre, apellidos, telefono, email')
-        .eq('telefono_digitos', normalizarTelefono(telefono))
-        .is('eliminado_en', null)
-        .order('created_at', { ascending: true });
-      if (error) {
-        toast.error(error.message);
-        return;
-      }
-      previas = data ?? [];
-    }
-    if (previas.length === 0 && email) {
-      const { data, error } = await supabase
-        .from('visitas')
-        .select('nombre, apellidos, telefono, email')
-        .eq('email', email)
-        .is('eliminado_en', null)
-        .order('created_at', { ascending: true });
-      if (error) {
-        toast.error(error.message);
-        return;
-      }
-      previas = data ?? [];
-    }
-
-    if (previas.length === 0) {
-      setClienteRepetidor(null);
-      return;
-    }
-    // Misma clave que agruparClientes() en types.ts, para poder enlazar directamente a la ficha
-    // ya existente en vez de solo avisar de que existe (mejora real, auditoría de Clientes
-    // 2026-08-18 — reduce la creación accidental de fichas duplicadas).
-    const primera = previas[0];
-    const clave =
-      (primera.telefono ? normalizarTelefono(primera.telefono) : '') || primera.email || '';
-    setClienteRepetidor(
-      clave
-        ? {
-            id: clave,
-            nombre: `${primera.nombre} ${primera.apellidos}`,
-            totalObras: previas.length,
-          }
-        : null,
-    );
   };
 
   const validar = (): boolean => {
-    const nuevosErrores: Partial<Record<keyof FormState, string>> = {};
-    if (!form.nombre) nuevosErrores.nombre = 'Obligatorio';
-    if (!form.apellidos) nuevosErrores.apellidos = 'Obligatorio';
-    // Mismas reglas que VisitaForm (auditoría 2026-10-01): prefijo obligatorio y email válido.
-    if (!form.telefono) nuevosErrores.telefono = 'Obligatorio';
-    else if (!tieneCodigoPais(form.telefono)) nuevosErrores.telefono = 'Añade el prefijo del país: +34 (España), +33 (Francia) u «Otro» con su prefijo (+41…)';
-    if (form.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) nuevosErrores.email = 'Formato de email no válido';
-    if (!form.direccion) nuevosErrores.direccion = 'Obligatorio';
-    if (form.esEmpresa && !form.empresaNombre) nuevosErrores.empresaNombre = 'Obligatorio';
-    if (form.esEmpresa && !form.empresaCif) nuevosErrores.empresaCif = 'Obligatorio';
+    const nuevosErrores = validarCliente(form);
     setErrors(nuevosErrores);
     return Object.keys(nuevosErrores).length === 0;
   };
 
   const crearMutation = useMutation({
-    mutationFn: async () => {
-      const nueva: NuevaVisita = {
-        nombre: form.nombre,
-        apellidos: form.apellidos,
-        telefono: formatearTelefonoVisual(form.telefono),
-        email: form.email.trim() || null,
-        idioma: form.idioma,
-        contacto: null,
-        direccion: form.direccion,
-        direccion_extra: form.direccion_extra || null,
-        lat: form.lat,
-        lng: form.lng,
-        pais: form.pais,
-        zona: form.zona,
-        tipo: null,
-        descripcion: null,
-        fecha_visita: null,
-        hora_visita: null,
-        hora_fin_visita: null,
-        empleado: null,
-        estado: null,
-        estado_pipeline: 'Contacto',
-        pipeline_etapa_maxima: 'Contacto',
-        notas: null,
-        google_event_id: null,
-        es_empresa: form.esEmpresa,
-        empresa_nombre: form.esEmpresa ? form.empresaNombre : null,
-        empresa_cif: form.esEmpresa ? form.empresaCif : null,
-        referido_por: form.referidoPor || null,
-      };
-      const { data, error } = await supabase.from('visitas').insert(nueva).select().single();
-      if (error) throw error;
-      return data as Visita;
-    },
-    onSuccess: async (data) => {
-      await notaSistema(data.id, `Cliente registrado por ${nombreUsuarioActual}`);
+    mutationFn: () => registrarCliente(form, nombreUsuarioActual),
+    onSuccess: ({ visita: data, avisos }) => {
+      avisos.forEach((aviso) => toast.warning(aviso));
       queryClient.invalidateQueries({ queryKey: ['visitas'] });
       toast.success('Cliente registrado correctamente');
       if (onCreado) onCreado(data);

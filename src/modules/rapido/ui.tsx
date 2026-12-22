@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { ChevronLeft, LayoutGrid, type LucideIcon } from 'lucide-react';
+import { CalendarDays, ChevronLeft, FileText, Users, type LucideIcon } from 'lucide-react';
 import { useFocoAtrapado } from '../../hooks/useFocoAtrapado';
 
 // Piezas de la app móvil (/rapido, propuesta 8 «Una mano», 2026-12-13): hoja inferior, fila que se
@@ -218,12 +218,13 @@ export function FilaDeslizable({
 
 // ---- Barra flotante ----------------------------------------------------------------------------
 
-export type SeccionMovil = 'hoy' | 'clientes' | 'crear';
+export type SeccionMovil = 'hoy' | 'clientes' | 'presupuestos' | 'crear' | 'visita';
 
-const SECCIONES_MOVIL: { id: SeccionMovil; etiqueta: string }[] = [
-  { id: 'hoy', etiqueta: 'Hoy' },
-  { id: 'clientes', etiqueta: 'Clientes' },
-  { id: 'crear', etiqueta: 'Crear' },
+// «crear» (presupuesto) y «visita» se abren con «+» y no tienen pestaña (2026-12-22).
+const SECCIONES_MOVIL: { id: SeccionMovil; etiqueta: string; icono: LucideIcon }[] = [
+  { id: 'hoy', etiqueta: 'Hoy', icono: CalendarDays },
+  { id: 'clientes', etiqueta: 'Clientes', icono: Users },
+  { id: 'presupuestos', etiqueta: 'Presupuestos', icono: FileText },
 ];
 
 export function BarraFlotante({
@@ -237,12 +238,11 @@ export function BarraFlotante({
   onSeccion: (s: SeccionMovil) => void;
   puedeVolver: boolean;
   onVolver: () => void;
-  /** Por defecto, el menú con todas las acciones; en el creador, «Siguiente». */
-  botonDerecho: { etiqueta: string; icono?: LucideIcon; destacado?: boolean; onClick: () => void };
+  /** «+» (nueva visita o presupuesto) o, en los creadores, «Siguiente». Sin él, la pestaña ocupa el hueco. */
+  botonDerecho: { etiqueta: string; icono: LucideIcon; onClick: () => void } | null;
 }) {
   const indice = SECCIONES_MOVIL.findIndex((s) => s.id === seccion);
   const x0 = useRef<number | null>(null);
-  const IconoDerecho = botonDerecho.icono ?? LayoutGrid;
   return (
     <nav
       aria-label="Secciones"
@@ -259,12 +259,12 @@ export function BarraFlotante({
         <ChevronLeft size={22} />
       </button>
       <div
-        className="relative flex-1 flex bg-[#f4f4f2] rounded-[16px] p-[3px] touch-pan-y"
+        className="relative flex-1 min-w-0 flex bg-[#f4f4f2] rounded-[16px] p-[3px] touch-pan-y"
         onPointerDown={(e) => {
           x0.current = e.clientX;
         }}
         onPointerUp={(e) => {
-          if (x0.current === null) return;
+          if (x0.current === null || indice < 0) return;
           const d = e.clientX - x0.current;
           x0.current = null;
           if (Math.abs(d) < 40) return;
@@ -272,38 +272,41 @@ export function BarraFlotante({
           if (siguiente) onSeccion(siguiente.id);
         }}
       >
-        <i
-          aria-hidden="true"
-          className="absolute top-[3px] bottom-[3px] left-[3px] rounded-[13px] bg-brand-dark rp-indicador"
-          style={{
-            width: 'calc((100% - 6px) / 3)',
-            transform: `translateX(${Math.max(0, indice) * 100}%)`,
-          }}
-        />
+        {indice >= 0 && (
+          <i
+            aria-hidden="true"
+            className="absolute top-[3px] bottom-[3px] left-[3px] rounded-[13px] bg-brand-dark rp-indicador"
+            style={{
+              width: 'calc((100% - 6px) / 3)',
+              transform: `translateX(${indice * 100}%)`,
+            }}
+          />
+        )}
         {SECCIONES_MOVIL.map((s) => (
           <button
             key={s.id}
             type="button"
             onClick={() => onSeccion(s.id)}
             aria-current={seccion === s.id ? 'page' : undefined}
-            className={`relative z-[1] flex-1 h-[42px] rounded-[13px] text-[13px] font-medium transition-colors ${
+            className={`relative z-[1] flex-1 min-w-0 h-12 rounded-[13px] flex flex-col items-center justify-center gap-0.5 text-[10px] leading-none font-medium transition-colors ${
               seccion === s.id ? 'text-white' : 'text-gray-600'
             }`}
           >
+            <s.icono size={18} aria-hidden="true" />
             {s.etiqueta}
           </button>
         ))}
       </div>
-      <button
-        type="button"
-        onClick={botonDerecho.onClick}
-        aria-label={botonDerecho.etiqueta}
-        className={`w-12 h-12 rounded-[16px] grid place-items-center shrink-0 ${
-          botonDerecho.destacado ? 'bg-brand text-white' : 'bg-[#f4f4f2] text-gray-900'
-        }`}
-      >
-        <IconoDerecho size={22} />
-      </button>
+      {botonDerecho && (
+        <button
+          type="button"
+          onClick={botonDerecho.onClick}
+          aria-label={botonDerecho.etiqueta}
+          className="w-12 h-12 rounded-[16px] grid place-items-center shrink-0 bg-brand text-white"
+        >
+          <botonDerecho.icono size={22} />
+        </button>
+      )}
     </nav>
   );
 }
