@@ -243,7 +243,7 @@ export default function ComisionesPage() {
       key: persona,
       label: persona === 'gabriel' ? 'Gabriel' : 'Santiago',
       render: (f: FilaComision) => (
-        <span className="text-gray-500">
+        <span className="text-gray-500 whitespace-nowrap">
           {formatearPrecio(f[persona])}{' '}
           <span className="text-xs text-gray-400">{textoPct(f.pct[persona])}</span>
         </span>
