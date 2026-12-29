@@ -550,6 +550,14 @@ describe('generarEcheances — importes estimados (2026-12-10)', () => {
     expect(generarEcheances(2026, cfgPorDefecto).some((e) => e.tipo === 'COTISATIONS_PROVISIONALES')).toBe(false);
   });
 
+  it('provisionales URSSAF: el total oficial del año manda sobre la estimación, solo en ese año', () => {
+    const cfg: ConfigFn = (clave, d) => (clave === 'tns_provisional_anual_2027' ? 1319 : clave === 'tns_provisional_dia' ? 20 : d);
+    const de = (anio: number) =>
+      generarEcheances(anio, cfg, { cotisacionesAnuales: 12000 }).filter((e) => e.tipo === 'COTISATIONS_PROVISIONALES');
+    expect(de(2027)[0]).toMatchObject({ fecha_limite: '2027-01-20', importe_estimado: 109.92 });
+    expect(de(2028)[0].importe_estimado).toBe(1000);
+  });
+
   it('nunca dos échéances con el mismo tipo y fecha (restricción única de la tabla)', () => {
     for (const anio of [2026, 2027, 2028]) {
       const claves = generarEcheances(anio, cfgPorDefecto).map((e) => `${e.tipo}|${e.fecha_limite}`);

@@ -125,8 +125,8 @@ export function TabCotisations({ anio, onAnioChange }: { anio: number; onAnioCha
 
       {anio === 2026 && (
         <div className="bg-amber-50 border border-amber-300 rounded-sm px-3 py-2 text-xs text-amber-800">
-          Primer año: cotisations provisionales sobre base forfaitaria (aprox. 3.000–3.500 €/año), con régularisation en 2027
-          sobre los ingresos reales de 2026.
+          Primer año: la URSSAF ha cobrado solo el mínimo (1 238 €, sin contar recargos), como si los ingresos fueran 0 €. En 2027
+          hará la régularisation sobre la rémunération real de 2026: habrá que pagar la diferencia.
         </div>
       )}
 
@@ -320,7 +320,7 @@ export function TabCotisations({ anio, onAnioChange }: { anio: number; onAnioCha
           },
           {
             q: '¿Qué es la "régularisation" del primer año?',
-            a: 'El primer año de actividad, la URSSAF no conoce aún los ingresos reales del gérant, así que cobra unas cotisations "provisionales" calculadas sobre una base forfaitaria (un importe fijo estándar, aprox. 3.000–3.500 €/año). Un año después (en 2027, sobre los ingresos reales de 2026), hace la "régularisation": compara lo que se pagó de forma provisional con lo que realmente correspondía según la rémunération real, y cobra la diferencia (o la devuelve si se pagó de más). Es importante reservar tesorería para esa posible regularización.',
+            a: 'La URSSAF no conoce aún los ingresos reales del gérant, así que cobra unas cotisations "provisionales" mínimas, como si los ingresos fueran 0 €: 1 238 € en 2026 y 1 319 € en 2027 (cuenta de la URSSAF, 29/12/2026). Un año después (en 2027, sobre los ingresos reales de 2026), hace la "régularisation": compara lo que se pagó de forma provisional con lo que realmente correspondía según la rémunération real, y cobra la diferencia (o la devuelve si se pagó de más). Es importante reservar tesorería para esa posible regularización.',
           },
           {
             q: '¿Qué pasa si subo mucho la rémunération, por encima del PASS?',

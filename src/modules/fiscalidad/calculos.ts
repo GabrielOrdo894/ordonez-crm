@@ -657,6 +657,10 @@ export function generarEcheances(anio: number, config: ConfigFn, datos: DatosEst
     const trimestral = config('tns_provisional_periodicidad', 1) === 3;
     const meses = trimestral ? [2, 5, 8, 11] : [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
     const dia = trimestral ? 5 : config('tns_provisional_dia', 5);
+    // Total oficial del échéancier de ese año, si se conoce (clave con el año en el nombre y `anio` null:
+    // una fila con anio 2027 apagaría el aviso de «faltan los baremos de 2027»). Manda sobre la estimación.
+    const oficial = config(`tns_provisional_anual_${anio}`, 0);
+    const anual = oficial > 0 ? oficial : datos.cotisacionesAnuales;
     for (const mes of meses) {
       echeances.push({
         tipo: 'COTISATIONS_PROVISIONALES',
@@ -664,8 +668,10 @@ export function generarEcheances(anio: number, config: ConfigFn, datos: DatosEst
         fecha_limite: iso(anio, mes, dia),
         organismo: 'URSSAF (SSI)',
         url_oficial: 'https://www.urssaf.fr',
-        importe_estimado: datos.cotisacionesAnuales == null ? null : redondear2(datos.cotisacionesAnuales / meses.length),
-        notas: `${trimestral ? 'Pago trimestral' : 'Prélèvement mensual'} según el échéancier de la URSSAF (confírmalo en urssaf.fr). Importe estimado con la rémunération configurada.`,
+        importe_estimado: anual == null ? null : redondear2(anual / meses.length),
+        notas: `${trimestral ? 'Pago trimestral' : 'Prélèvement mensual'} según el échéancier de la URSSAF (confírmalo en urssaf.fr). ${
+          oficial > 0 ? 'Importe: total anual oficial de la URSSAF repartido por igual.' : 'Importe estimado con la rémunération configurada.'
+        }`,
       });
     }
   }
