@@ -285,6 +285,7 @@ export async function cargarGastosLibres(desde: string): Promise<GastoLibre[]> {
     .select('id, fecha, importe_base, importe_iva, proveedor, proveedor_id, descripcion, km')
     .gte('fecha', desde)
     .is('km', null)
+    .is('vehiculo_cv', null)
     .order('fecha', { ascending: false });
   if (error) throw error;
   const { data: usados, error: e2 } = await supabase

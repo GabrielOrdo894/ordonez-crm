@@ -11,6 +11,7 @@ const completo: DatosValidacionGasto = {
   num_factura_proveedor: 'F-123',
   adjunto_url: 'gastos/x.jpg',
   km: null,
+  vehiculo_cv: null,
   proveedorIdentificador: 'FR12345678901',
 };
 
@@ -37,6 +38,11 @@ describe('validarGasto', () => {
     expect(validarGasto({ ...completo, tipo_iva: 'INTRACOM', importe_base: 40, importe_iva: 0, num_factura_proveedor: null })).toEqual([
       'el nº de factura del proveedor',
     ]);
+  });
+
+  it('un kilometraje sin km calculados pide los km, no un justificante', () => {
+    const sinKm = { ...completo, vehiculo_cv: 6, importe_base: 0, importe_iva: 0, proveedor: null, adjunto_url: null, cuenta_contable: '6251' };
+    expect(validarGasto(sinKm)).toEqual(['los km recorridos']);
   });
 
   it('kilometraje y amortización no piden proveedor ni justificante', () => {

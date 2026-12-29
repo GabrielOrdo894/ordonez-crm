@@ -1,6 +1,6 @@
 import { supabase } from './supabase';
 import { calcularKmIdaYVuelta } from './calcularKmIdaYVuelta';
-import { calcularIndemnizacionKm } from '../modules/finanzas/gastos/baremoKilometrico';
+import { calcularIndemnizacionKm, destinoDeVisita } from '../modules/finanzas/gastos/baremoKilometrico';
 import { cuentaLabel } from '../modules/finanzas/gastos/categorias';
 import type { NuevoGasto } from '../modules/finanzas/gastos/types';
 import type { Visita } from '../modules/visitas/types';
@@ -30,7 +30,8 @@ export async function crearGastoKilometricoPendiente(visita: Visita): Promise<vo
   if (errorExistente) throw errorExistente;
   if (existente && existente.length > 0) return;
 
-  const km = visita.lat != null && visita.lng != null ? await calcularKmIdaYVuelta({ lat: visita.lat, lng: visita.lng }) : null;
+  const destino = destinoDeVisita(visita);
+  const km = destino ? await calcularKmIdaYVuelta(destino) : null;
   await insertarGastoKilometricoPendiente({
     fecha: visita.fecha_visita,
     etiqueta: `visita ${visita.nombre} ${visita.apellidos}`,

@@ -40,7 +40,7 @@ import { MapsAutocomplete } from '../../google/MapsAutocomplete';
 import type { LugarSeleccionado } from '../../google/MapsAutocomplete';
 import { hoyLocalIso } from '../../../lib/fechas';
 import { formatearPrecio } from '../lineas';
-import { mensajeFaltanDatos, validarGasto } from './validarGasto';
+import { esKilometrico, mensajeFaltanDatos, validarGasto } from './validarGasto';
 
 // Cuentas del grupo "Immobilisations" — comprar un activo así se enlaza automáticamente con la
 // tabla `inmovilizado` al guardar (ver guardarMutation), en vez de dejarlo como un paso manual
@@ -169,7 +169,7 @@ function formDesdeGasto(g: Gasto): FormState {
       ((g.pais ?? PAIS_GASTOS) === PAIS_GASTOS ? TIPO_IVA_GASTO_POR_DEFECTO : 'IVA_21'),
     cuenta_contable: g.cuenta_contable ?? '',
     num_factura_proveedor: g.num_factura_proveedor ?? '',
-    es_kilometrico: g.km != null,
+    es_kilometrico: esKilometrico(g),
     km: g.km ?? 0,
     vehiculo_cv: g.vehiculo_cv ?? 5,
   };
@@ -516,6 +516,7 @@ export function GastoForm({
           num_factura_proveedor: form.num_factura_proveedor || null,
           adjunto_url: adjunto?.path ?? null,
           km: form.es_kilometrico ? form.km : null,
+          vehiculo_cv: form.es_kilometrico ? form.vehiculo_cv : null,
           proveedorIdentificador:
             proveedores?.find((p) => p.id === form.proveedor_id)?.identificador ?? null,
         });
@@ -584,7 +585,9 @@ export function GastoForm({
       const nuevo: NuevoGasto = {
         fecha: form.fecha,
         descripcion:
-          form.descripcion ||
+          (form.es_kilometrico && form.km > 0
+            ? form.descripcion.replace('(km pendiente de completar)', `(${form.km} km)`)
+            : form.descripcion) ||
           (form.es_kilometrico
             ? `Indemnité kilométrique — ${form.km} km (${form.vehiculo_cv} CV)`
             : null),

@@ -18,14 +18,19 @@ export type DatosValidacionGasto = {
   num_factura_proveedor: string | null;
   adjunto_url: string | null;
   km: number | null;
+  // CV del coche: solo lo llevan los gastos de kilometraje, también cuando aún faltan los km.
+  vehiculo_cv: number | null;
   // Identificador fiscal (SIRET / nº TVA / NIF) del proveedor vinculado, si lo hay.
   proveedorIdentificador: string | null;
 };
 
+export const esKilometrico = (g: { km: number | null; vehiculo_cv: number | null }) =>
+  g.km != null || g.vehiculo_cv != null;
+
 // Devuelve la lista de lo que falta, en español y listo para mostrar; vacía si el gasto es válido.
 export function validarGasto(g: DatosValidacionGasto): string[] {
   const faltan: string[] = [];
-  const esKilometrico = g.km != null;
+  const kilometrico = esKilometrico(g);
   // Sin factura de proveedor detrás: dotación a amortizaciones (681), rémunération del gérant (641,
   // justificada por su décision) e impôt sur les sociétés (695, por su avis/relevé).
   const cuenta = g.cuenta_contable ?? '';
@@ -35,8 +40,8 @@ export function validarGasto(g: DatosValidacionGasto): string[] {
 
   if (!g.fecha) faltan.push('la fecha');
   if (!g.cuenta_contable) faltan.push('la categoría contable');
-  if (!(total > 0)) faltan.push('el importe');
-  if (esKilometrico || esAmortizacion) return faltan;
+  if (!(total > 0)) faltan.push(kilometrico ? 'los km recorridos' : 'el importe');
+  if (kilometrico || esAmortizacion) return faltan;
 
   if (!g.proveedor?.trim()) faltan.push('el proveedor');
   if (!g.adjunto_url) faltan.push('el justificante (foto o PDF)');

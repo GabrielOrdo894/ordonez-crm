@@ -15,8 +15,11 @@ import { formatearPrecio } from '../finanzas/lineas';
 import { CabeceraContable } from './CabeceraContable';
 import {
   calcularComision,
+  cambiarPersona,
+  cambiarTotal,
   porcentajesValidos,
   textoPct,
+  totalPct,
   ultimosPorcentajes,
   type ComisionRecibida,
   type PorcentajesComision,
@@ -77,6 +80,8 @@ export default function ComisionesPage() {
   const nombreUsuarioActual = (user?.user_metadata?.nombre as string) || user?.email || 'Sistema';
   // null = sin tocar: se proponen los porcentajes de la última liquidación.
   const [editados, setEditados] = useState<PorcentajesComision | null>(null);
+  // Reparto de antes de tocar el total: al borrarlo para escribir otro pasa por 0 y se perdería.
+  const [proporcion, setProporcion] = useState<PorcentajesComision | null>(null);
   const { seleccion, toggleFila, toggleTodas, limpiar } = useSeleccionMultiple();
 
   const { data: pagos, isLoading } = useQuery({
@@ -108,6 +113,19 @@ export default function ComisionesPage() {
     () => editados ?? ultimosPorcentajes(recibidas ?? []),
     [editados, recibidas],
   );
+
+  const total = totalPct(porcentajes);
+
+  const editarTotal = (valor: number) => {
+    const base = proporcion ?? porcentajes;
+    setProporcion(base);
+    setEditados(cambiarTotal(valor, base));
+  };
+
+  const editarPersona = (persona: keyof PorcentajesComision, valor: number) => {
+    setProporcion(null);
+    setEditados(cambiarPersona(total, persona, valor));
+  };
 
   const filas = useMemo<FilaComision[]>(() => {
     const porPago = new Map((recibidas ?? []).map((r) => [r.pago_id, r]));
@@ -198,7 +216,7 @@ export default function ComisionesPage() {
         `${cobros.length} cobro${cobros.length === 1 ? '' : 's'} · ${formatearPrecio(sumar(cobros, 'cobrado'))} cobrados`,
         `Gabriel (${textoPct(porcentajes.gabriel)}): ${formatearPrecio(sumar(cobros, 'gabriel'))}`,
         `Santiago (${textoPct(porcentajes.santiago)}): ${formatearPrecio(sumar(cobros, 'santiago'))}`,
-        `Total: ${formatearPrecio(sumar(cobros, 'comision'))}`,
+        `Total (${textoPct(total)}): ${formatearPrecio(sumar(cobros, 'comision'))}`,
         '',
         'Estos porcentajes quedarán puestos para las siguientes liquidaciones.',
       ].join('\n'),
@@ -260,7 +278,8 @@ export default function ComisionesPage() {
       />
       <div className="flex items-center justify-between gap-2 mb-4 flex-wrap">
         <p className="text-sm text-gray-500">
-          Sobre cada cobro de cliente, IVA incluido: {textoPct(porcentajes.gabriel)} para Gabriel y{' '}
+          Sobre cada cobro de cliente, IVA incluido: {textoPct(total)} en total,{' '}
+          {textoPct(porcentajes.gabriel)} para Gabriel y{' '}
           {textoPct(porcentajes.santiago)} para Santiago. Registro interno, sin asientos ni gastos.
         </p>
         <BotonExportar
@@ -292,15 +311,26 @@ export default function ComisionesPage() {
               ? 'Todo liquidado'
               : `${pendientes.length} cobro${pendientes.length === 1 ? '' : 's'}${desde ? ` desde el ${fechaVisitaCorta(desde)}` : ''} · ${formatearPrecio(cobradoPendiente)} cobrados`}
           </p>
-          <div className="grid grid-cols-2 gap-3 my-4">
+          <div className="mt-4">
+            <ImporteInput
+              label="Comisión total, %"
+              value={total}
+              max={100}
+              placeholder="0"
+              disabled={!recibidasCargadas}
+              onChange={editarTotal}
+            />
+          </div>
+          <div className="grid grid-cols-2 gap-3 mt-3">
             {(['gabriel', 'santiago'] as const).map((persona) => (
               <div key={persona} className="bg-brand-light rounded-sm px-3 py-2">
                 <ImporteInput
                   label={persona === 'gabriel' ? 'Gabriel, %' : 'Santiago, %'}
                   value={porcentajes[persona]}
+                  max={total}
                   placeholder="0"
                   disabled={!recibidasCargadas}
-                  onChange={(valor) => setEditados({ ...porcentajes, [persona]: valor })}
+                  onChange={(valor) => editarPersona(persona, valor)}
                 />
                 <p className="font-semibold text-gray-900 tabular-nums mt-1.5">
                   {formatearPrecio(sumar(pendientes, persona))}
@@ -308,6 +338,9 @@ export default function ComisionesPage() {
               </div>
             ))}
           </div>
+          <p className="text-xs text-gray-400 mt-2 mb-4">
+            Si cambias uno, el otro se ajusta solo y el total no se mueve.
+          </p>
           <button
             onClick={() => confirmarLiquidacion(pendientes)}
             disabled={pendientes.length === 0 || !recibidasCargadas || marcarMutation.isPending}

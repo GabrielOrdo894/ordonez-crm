@@ -5,6 +5,7 @@ import { Input } from './Input';
 type ImporteInputProps = Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange' | 'type'> & {
   value: number;
   onChange: (valor: number) => void;
+  max?: number;
   label?: string;
 };
 
@@ -21,9 +22,9 @@ function aNumero(texto: string) {
 // Importe en euros que admite coma o punto como separador decimal y arranca vacío en vez de con un
 // 0. Un `<input type="number">` borraba todo lo tecleado al escribir una coma (petición de Gabriel
 // 2026-10-09): aquí la tecla que no vale se ignora y se avisa en rojo, sin perder lo ya escrito.
-export function ImporteInput({ value, onChange, ...props }: ImporteInputProps) {
+export function ImporteInput({ value, onChange, max, ...props }: ImporteInputProps) {
   const [texto, setTexto] = useState(() => aTexto(value));
-  const [aviso, setAviso] = useState(false);
+  const [aviso, setAviso] = useState('');
 
   // El valor puede cambiar desde fuera (cargar un gasto, pasar de «total» a «base»): se repinta solo
   // si ya no coincide con lo tecleado, para no pisar un «12,» a medio escribir.
@@ -37,15 +38,19 @@ export function ImporteInput({ value, onChange, ...props }: ImporteInputProps) {
       type="text"
       inputMode="decimal"
       value={texto}
-      error={aviso ? AVISO : undefined}
-      onBlur={() => setAviso(false)}
+      error={aviso || undefined}
+      onBlur={() => setAviso('')}
       onChange={(e) => {
         const nuevo = e.target.value.replace(/\s/g, '');
         if (!/^\d*([.,]\d{0,2})?$/.test(nuevo)) {
-          setAviso(true);
+          setAviso(AVISO);
           return;
         }
-        setAviso(false);
+        if (max != null && aNumero(nuevo) > max) {
+          setAviso(`Como mucho ${aTexto(max) || '0'}.`);
+          return;
+        }
+        setAviso('');
         setTexto(nuevo);
         onChange(aNumero(nuevo));
       }}

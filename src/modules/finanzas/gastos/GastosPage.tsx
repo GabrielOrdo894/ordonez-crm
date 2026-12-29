@@ -19,7 +19,7 @@ import { AccionesFila, type AccionRapida } from '../../../components/ui/Acciones
 import { fechaCorta, hoyLocalIso } from '../../../lib/fechas';
 import { formatearPrecio, formatearPrecioEntero } from '../lineas';
 import { registrarAsientoGasto, rectificarAsientos } from '../../../lib/asientosContables';
-import { mensajeFaltanDatos, validarGasto } from './validarGasto';
+import { esKilometrico, mensajeFaltanDatos, validarGasto } from './validarGasto';
 import { GRUPOS_CATEGORIA } from './categorias';
 import type { Gasto } from './types';
 import { GastoForm } from './GastoForm';
@@ -32,12 +32,13 @@ const ESTADOS_FILTRO = ['Todos', 'Por completar', 'Pagados'];
 
 // Un gasto pendiente se completa en el formulario; el de kilometraje se confirma directamente.
 function textoCompletar(g: Gasto) {
-  return g.km != null ? 'Confirmar kilometraje' : 'Completar registro';
+  if (g.km != null) return 'Confirmar kilometraje';
+  return esKilometrico(g) ? 'Completar km' : 'Completar registro';
 }
 
 // Kilometraje y amortizaciones no llevan ticket (validarGasto tampoco lo pide).
 function necesitaJustificante(g: Gasto) {
-  return g.km == null && g.cuenta_contable !== '681';
+  return !esKilometrico(g) && g.cuenta_contable !== '681';
 }
 
 function totalConIva(g: Gasto) {
@@ -488,7 +489,11 @@ export default function GastosPage() {
                 <div className="flex flex-col items-start gap-1">
                   {g.estado_gasto === 'pendiente' && (
                     <Badge variant="pendiente">
-                      {g.km != null ? 'Kilometraje por confirmar' : 'Por completar'}
+                      {g.km != null
+                        ? 'Kilometraje por confirmar'
+                        : esKilometrico(g)
+                          ? 'Faltan los km'
+                          : 'Por completar'}
                     </Badge>
                   )}
                   {necesitaJustificante(g) && !g.adjunto_url && (

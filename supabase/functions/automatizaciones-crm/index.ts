@@ -21,7 +21,7 @@
 // Reutiliza el patrón de autorización de alerta-diaria/index.ts y el cálculo de distancia
 // (Distance Matrix con fallback Haversine) de notificar-visita/index.ts.
 import { createClient, type SupabaseClient } from 'jsr:@supabase/supabase-js@2';
-import { CV_VEHICULO_DEFECTO, CUENTA_KILOMETRICO, calcularIndemnizacionKm } from '../_shared/baremoKilometrico.ts';
+import { CV_VEHICULO_DEFECTO, CUENTA_KILOMETRICO, calcularIndemnizacionKm, destinoDeVisita } from '../_shared/baremoKilometrico.ts';
 import { esLlamadaAutorizada } from '../_shared/autorizacion.ts';
 import { gmailFetch, obtenerTokenGmail } from '../_shared/gmail.ts';
 import { cancelarFirmaPendiente } from '../_shared/documenso.ts';
@@ -80,8 +80,9 @@ const OFICINA_FR: Oficina = { lat: 43.3546525, lng: -1.7747975 };
 // Ver el mismo comentario en notificar-visita/index.ts: si GOOGLE_MAPS_API_KEY tiene restricción
 // de referrer HTTP, Google la rechaza para llamadas servidor-a-servidor — por eso esta función
 // puede devolver null con normalidad y el Haversine de abajo hace de fallback.
-async function kmIdaYVueltaReal(oficina: Oficina, lat: number, lng: number, apiKey: string): Promise<number | null> {
-  const url = `https://maps.googleapis.com/maps/api/distancematrix/json?origins=${oficina.lat},${oficina.lng}&destinations=${lat},${lng}&mode=driving&key=${apiKey}`;
+async function kmIdaYVueltaReal(oficina: Oficina, destino: string | Oficina, apiKey: string): Promise<number | null> {
+  const destinoTexto = typeof destino === 'string' ? destino : `${destino.lat},${destino.lng}`;
+  const url = `https://maps.googleapis.com/maps/api/distancematrix/json?origins=${oficina.lat},${oficina.lng}&destinations=${encodeURIComponent(destinoTexto)}&mode=driving&key=${apiKey}`;
   const res = await fetch(url);
   const data = await res.json();
   const el = data?.rows?.[0]?.elements?.[0];
@@ -104,17 +105,19 @@ function kmIdaYVueltaEstimado(oficina: Oficina, lat: number, lng: number): numbe
 // ×1,3. La estimación se marca en la descripción del gasto ("km estimados, revisar") para que al
 // confirmarlo en Gastos se vea que no es la ruta real — antes no se distinguía y el importe podía
 // diferir del calculado en el navegador sin que nadie lo supiera (auditoría 2026-10-01).
-async function calcularKmIdaYVuelta(lat: number, lng: number): Promise<{ km: number; estimado: boolean }> {
+// Con solo la dirección escrita no hay línea recta que estimar: si Google no responde, null.
+async function calcularKmIdaYVuelta(destino: string | Oficina): Promise<{ km: number; estimado: boolean } | null> {
   const apiKey = Deno.env.get('GOOGLE_MAPS_API_KEY');
   if (apiKey) {
     try {
-      const real = await kmIdaYVueltaReal(OFICINA_FR, lat, lng, apiKey);
+      const real = await kmIdaYVueltaReal(OFICINA_FR, destino, apiKey);
       if (real != null) return { km: real, estimado: false };
     } catch {
       // sigue a la estimación
     }
   }
-  return { km: kmIdaYVueltaEstimado(OFICINA_FR, lat, lng), estimado: true };
+  if (typeof destino === 'string') return null;
+  return { km: kmIdaYVueltaEstimado(OFICINA_FR, destino.lat, destino.lng), estimado: true };
 }
 
 type VisitaPendiente = {
@@ -123,6 +126,7 @@ type VisitaPendiente = {
   apellidos: string;
   fecha_visita: string | null;
   pais: string | null;
+  direccion: string | null;
   lat: number | null;
   lng: number | null;
 };
@@ -130,7 +134,7 @@ type VisitaPendiente = {
 async function autocompletarVisitas(supabase: SupabaseClient): Promise<{ completadas: number; gastosCreados: number }> {
   const { data: visitas, error } = await supabase
     .from('visitas')
-    .select('id, nombre, apellidos, fecha_visita, hora_visita, pais, lat, lng')
+    .select('id, nombre, apellidos, fecha_visita, hora_visita, pais, direccion, lat, lng')
     .eq('estado', 'Pendiente')
     .is('eliminado_en', null)
     .not('fecha_visita', 'is', null);
@@ -176,7 +180,8 @@ async function autocompletarVisitas(supabase: SupabaseClient): Promise<{ complet
     }
     if (existente && existente.length > 0) continue;
 
-    const ruta = v.lat != null && v.lng != null ? await calcularKmIdaYVuelta(v.lat, v.lng) : null;
+    const destino = destinoDeVisita(v);
+    const ruta = destino ? await calcularKmIdaYVuelta(destino) : null;
     const km = ruta?.km ?? null;
     // Misma fórmula del barème que el navegador (calcularIndemnizacionKm), no km × tarifa a secas.
     const importeBase = km != null ? Math.round(calcularIndemnizacionKm(km, CV_VEHICULO_DEFECTO) * 100) / 100 : 0;

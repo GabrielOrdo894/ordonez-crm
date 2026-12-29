@@ -34,3 +34,15 @@ export function calcularIndemnizacionKm(km: number, cv: number): number {
   if (km <= 0) return 0;
   return Math.round(km * tarifaPorCv(cv) * 100) / 100;
 }
+
+/** Punto al que medir los km de una visita: sus coordenadas o, si se creó sin ellas (visitas dadas de
+ * alta fuera del formulario), su dirección escrita. Solo vale con código postal: con «Sin dirección»
+ * o una calle suelta Google podría medir hasta otro sitio. Null si no hay a dónde medir. */
+export function destinoDeVisita(v: {
+  lat: number | null;
+  lng: number | null;
+  direccion: string | null;
+}): string | { lat: number; lng: number } | null {
+  if (v.lat != null && v.lng != null) return { lat: v.lat, lng: v.lng };
+  return v.direccion && /\b\d{5}\b/.test(v.direccion) ? v.direccion : null;
+}
