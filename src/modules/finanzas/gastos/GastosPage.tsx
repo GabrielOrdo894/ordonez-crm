@@ -260,6 +260,16 @@ export default function GastosPage() {
     onError: (error) => toast.error(error.message),
   });
 
+  // Pregunta antes: borra la fila al momento y el botón está pegado a «Confirmar» (2026-12-29).
+  const rechazarPendiente = async (g: Gasto) => {
+    const ok = await confirmar({
+      titulo: 'Rechazar gasto',
+      mensaje: `¿Seguro que quieres rechazar "${g.descripcion ?? g.proveedor ?? 'este gasto'}" (${formatearPrecio(totalConIva(g))})? Se borra y no se puede recuperar.`,
+      textoConfirmar: 'Rechazar',
+    });
+    if (ok) rechazarPendienteMutation.mutate(g.id);
+  };
+
   const categoriasDisponibles = useMemo(() => {
     const set = new Set((gastos ?? []).map((g) => g.categoria).filter((c): c is string => !!c));
     return ['Todas', SIN_CATEGORIZAR, ...Array.from(set).sort()];
@@ -559,7 +569,7 @@ export default function GastosPage() {
                           icon: X,
                           label: 'Rechazar',
                           tono: 'peligro',
-                          onClick: () => rechazarPendienteMutation.mutate(g.id),
+                          onClick: () => rechazarPendiente(g),
                         },
                       ]
                     : [
@@ -579,7 +589,7 @@ export default function GastosPage() {
                             { label: textoCompletar(g), onClick: () => registrarPago(g) },
                             {
                               label: 'Rechazar',
-                              onClick: () => rechazarPendienteMutation.mutate(g.id),
+                              onClick: () => rechazarPendiente(g),
                               destructivo: true,
                             },
                           ]
