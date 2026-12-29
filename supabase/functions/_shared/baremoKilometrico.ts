@@ -46,3 +46,19 @@ export function destinoDeVisita(v: {
   if (v.lat != null && v.lng != null) return { lat: v.lat, lng: v.lng };
   return v.direccion && /\b\d{5}\b/.test(v.direccion) ? v.direccion : null;
 }
+
+/** Km hasta una dirección escrita, comprobando que Google ha entendido el mismo sitio: con una calle de
+ * Lasarte-Oria medía hasta Zumarraga (caso real 2026-12-29). Si el código postal devuelto no es el
+ * pedido, mide hasta el municipio (`aproximado`); si tampoco coincide, null. */
+export async function kmHastaDireccion(
+  direccion: string,
+  medir: (destino: string) => Promise<{ km: number; direccion: string } | null>,
+): Promise<{ km: number; aproximado: boolean } | null> {
+  const cp = direccion.match(/\b\d{5}\b/);
+  if (!cp) return null;
+  const exacta = await medir(direccion);
+  if (exacta?.direccion.includes(cp[0])) return { km: exacta.km, aproximado: false };
+  const municipio = await medir(direccion.slice(cp.index));
+  if (municipio?.direccion.includes(cp[0])) return { km: municipio.km, aproximado: true };
+  return null;
+}

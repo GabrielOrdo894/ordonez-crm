@@ -21,7 +21,7 @@
 // Reutiliza el patrón de autorización de alerta-diaria/index.ts y el cálculo de distancia
 // (Distance Matrix con fallback Haversine) de notificar-visita/index.ts.
 import { createClient, type SupabaseClient } from 'jsr:@supabase/supabase-js@2';
-import { CV_VEHICULO_DEFECTO, CUENTA_KILOMETRICO, calcularIndemnizacionKm, destinoDeVisita } from '../_shared/baremoKilometrico.ts';
+import { CV_VEHICULO_DEFECTO, CUENTA_KILOMETRICO, calcularIndemnizacionKm, destinoDeVisita, kmHastaDireccion } from '../_shared/baremoKilometrico.ts';
 import { esLlamadaAutorizada } from '../_shared/autorizacion.ts';
 import { gmailFetch, obtenerTokenGmail } from '../_shared/gmail.ts';
 import { cancelarFirmaPendiente } from '../_shared/documenso.ts';
@@ -80,14 +80,14 @@ const OFICINA_FR: Oficina = { lat: 43.3546525, lng: -1.7747975 };
 // Ver el mismo comentario en notificar-visita/index.ts: si GOOGLE_MAPS_API_KEY tiene restricción
 // de referrer HTTP, Google la rechaza para llamadas servidor-a-servidor — por eso esta función
 // puede devolver null con normalidad y el Haversine de abajo hace de fallback.
-async function kmIdaYVueltaReal(oficina: Oficina, destino: string | Oficina, apiKey: string): Promise<number | null> {
+async function kmIdaYVueltaReal(oficina: Oficina, destino: string | Oficina, apiKey: string): Promise<{ km: number; direccion: string } | null> {
   const destinoTexto = typeof destino === 'string' ? destino : `${destino.lat},${destino.lng}`;
   const url = `https://maps.googleapis.com/maps/api/distancematrix/json?origins=${oficina.lat},${oficina.lng}&destinations=${encodeURIComponent(destinoTexto)}&mode=driving&key=${apiKey}`;
   const res = await fetch(url);
   const data = await res.json();
   const el = data?.rows?.[0]?.elements?.[0];
   if (data.status !== 'OK' || !el || el.status !== 'OK' || !el.distance) return null;
-  return Math.round((el.distance.value / 1000) * 2 * 10) / 10;
+  return { km: Math.round((el.distance.value / 1000) * 2 * 10) / 10, direccion: data.destination_addresses?.[0] ?? '' };
 }
 
 function kmIdaYVueltaEstimado(oficina: Oficina, lat: number, lng: number): number {
@@ -110,8 +110,12 @@ async function calcularKmIdaYVuelta(destino: string | Oficina): Promise<{ km: nu
   const apiKey = Deno.env.get('GOOGLE_MAPS_API_KEY');
   if (apiKey) {
     try {
+      if (typeof destino === 'string') {
+        const ruta = await kmHastaDireccion(destino, (d) => kmIdaYVueltaReal(OFICINA_FR, d, apiKey));
+        return ruta && { km: ruta.km, estimado: ruta.aproximado };
+      }
       const real = await kmIdaYVueltaReal(OFICINA_FR, destino, apiKey);
-      if (real != null) return { km: real, estimado: false };
+      if (real != null) return { km: real.km, estimado: false };
     } catch {
       // sigue a la estimación
     }
